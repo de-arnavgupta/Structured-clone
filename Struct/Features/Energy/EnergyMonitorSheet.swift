@@ -91,9 +91,13 @@ struct EnergyMonitorSheet: View {
 
                     Spacer()
 
-                    Text(isRecharge ? "+\(abs(block.energyPoints))⚡" : "-\(block.energyPoints)⚡")
-                        .structText(.subheadline, weight: .bold, monospacedDigits: true)
-                        .foregroundStyle(isRecharge ? StructTheme.energyRecharge : StructTheme.liveIndicator)
+                    HStack(spacing: 3) {
+                        Text(isRecharge ? "+\(abs(block.energyPoints))" : "-\(block.energyPoints)")
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .structText(.subheadline, weight: .bold, monospacedDigits: true)
+                    .foregroundStyle(isRecharge ? StructTheme.energyRecharge : StructTheme.liveIndicator)
                 }
                 .padding(12)
                 .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
