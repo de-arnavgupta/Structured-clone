@@ -178,4 +178,34 @@ struct StructDomainTests {
         #expect(restored.first?.subtasks.count == 1)
         #expect(restored.first?.subtasks.first?.isCompleted == true)
     }
+
+    @Test("AppPreferences emits observation notifications for stored flags")
+    @MainActor
+    func preferencesObservationTracking() {
+        let prefs = AppPreferences.shared
+        let initialOnboarding = prefs.hasCompletedOnboarding
+        let initialDensity = prefs.densityMode
+        defer {
+            prefs.hasCompletedOnboarding = initialOnboarding
+            prefs.densityMode = initialDensity
+        }
+
+        var didChangeOnboarding = false
+        withObservationTracking {
+            _ = prefs.hasCompletedOnboarding
+        } onChange: {
+            didChangeOnboarding = true
+        }
+        prefs.hasCompletedOnboarding = !initialOnboarding
+        #expect(didChangeOnboarding == true)
+
+        var didChangeDensity = false
+        withObservationTracking {
+            _ = prefs.densityMode
+        } onChange: {
+            didChangeDensity = true
+        }
+        prefs.densityMode = (initialDensity == .full) ? .minimal : .full
+        #expect(didChangeDensity == true)
+    }
 }

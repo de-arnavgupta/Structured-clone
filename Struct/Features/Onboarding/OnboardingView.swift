@@ -117,57 +117,62 @@ struct OnboardingView: View {
         let wakeMinute = DayKeyFormatter.minuteOfDay(from: wakeDate)
         let sleepMinute = max(wakeMinute + 120, DayKeyFormatter.minuteOfDay(from: sleepDate))
 
-        return VStack(spacing: 20) {
-            Spacer(minLength: 8)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 8) {
+                        Text("Frame your day")
+                            .structText(.title, weight: .bold)
+                            .foregroundStyle(StructTheme.inkPrimary)
+                        Text("We'll anchor your timeline with Rise & Shine and Wind Down so you never start from a blank grid.")
+                            .structText(.subheadline)
+                            .foregroundStyle(StructTheme.inkSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 14)
 
-            VStack(spacing: 8) {
-                Text("Frame your day")
-                    .structText(.title, weight: .bold)
-                    .foregroundStyle(StructTheme.inkPrimary)
-                Text("We'll anchor your timeline with Rise & Shine and Wind Down so you never start from a blank grid.")
-                    .structText(.subheadline)
-                    .foregroundStyle(StructTheme.inkSecondary)
-                    .multilineTextAlignment(.center)
-            }
+                    OnboardingMiniTimelinePreview(
+                        wakeMinute: wakeMinute,
+                        sleepMinute: sleepMinute,
+                        accentToken: selectedAccent.rawValue
+                    )
 
-            OnboardingMiniTimelinePreview(
-                wakeMinute: wakeMinute,
-                sleepMinute: sleepMinute,
-                accentToken: selectedAccent.rawValue
-            )
+                    VStack(spacing: 12) {
+                        HStack {
+                            Label("Wake up", systemImage: "sun.max.fill")
+                                .structText(.body, weight: .semibold)
+                                .foregroundStyle(StructTheme.inkPrimary)
+                            Spacer()
+                            DatePicker("", selection: $wakeDate, displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                        .padding(14)
+                        .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
 
-            VStack(spacing: 12) {
-                HStack {
-                    Label("Wake up", systemImage: "sun.max.fill")
-                        .structText(.body, weight: .semibold)
-                        .foregroundStyle(StructTheme.inkPrimary)
-                    Spacer()
-                    DatePicker("", selection: $wakeDate, displayedComponents: .hourAndMinute)
-                        .labelsHidden()
+                        HStack {
+                            Label("Bedtime", systemImage: "moon.stars.fill")
+                                .structText(.body, weight: .semibold)
+                                .foregroundStyle(StructTheme.inkPrimary)
+                            Spacer()
+                            DatePicker("", selection: $sleepDate, displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                        .padding(14)
+                        .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
+                    }
                 }
-                .padding(14)
-                .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
-
-                HStack {
-                    Label("Bedtime", systemImage: "moon.stars.fill")
-                        .structText(.body, weight: .semibold)
-                        .foregroundStyle(StructTheme.inkPrimary)
-                    Spacer()
-                    DatePicker("", selection: $sleepDate, displayedComponents: .hourAndMinute)
-                        .labelsHidden()
-                }
-                .padding(14)
-                .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
             }
-
-            Spacer()
+            .scrollIndicators(.hidden)
 
             primaryActionButton(title: "Set Day Anchors") {
                 advanceStep()
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 28)
     }
 
     private var calendarStep: some View {
@@ -286,94 +291,99 @@ struct OnboardingView: View {
     }
 
     private var personalizeStep: some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 8)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 8) {
+                        Text("Make it feel calm")
+                            .structText(.title, weight: .bold)
+                            .foregroundStyle(StructTheme.inkPrimary)
+                        Text("Pick your signature accent palette and reading style. You can change these anytime in Settings.")
+                            .structText(.subheadline)
+                            .foregroundStyle(StructTheme.inkSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 14)
 
-            VStack(spacing: 8) {
-                Text("Make it feel calm")
-                    .structText(.title, weight: .bold)
-                    .foregroundStyle(StructTheme.inkPrimary)
-                Text("Pick your signature accent palette and reading style. You can change these anytime in Settings.")
-                    .structText(.subheadline)
-                    .foregroundStyle(StructTheme.inkSecondary)
-                    .multilineTextAlignment(.center)
-            }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Accent Palette")
+                            .structText(.caption, weight: .semibold)
+                            .foregroundStyle(StructTheme.inkSecondary)
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Accent Palette")
-                    .structText(.caption, weight: .semibold)
-                    .foregroundStyle(StructTheme.inkSecondary)
-
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-                    ForEach(TaskPaletteColor.allCases) { palette in
-                        Button {
-                            AudioHapticEngine.shared.playSelectionTick()
-                            StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
-                                selectedAccent = palette
-                            }
-                        } label: {
-                            VStack(spacing: 6) {
-                                Circle()
-                                    .fill(palette.baseColor)
-                                    .frame(width: 40, height: 40)
-                                    .overlay {
-                                        if selectedAccent == palette {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(.white)
-                                        }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
+                            ForEach(TaskPaletteColor.allCases) { palette in
+                                Button {
+                                    AudioHapticEngine.shared.playSelectionTick()
+                                    StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
+                                        selectedAccent = palette
                                     }
-                                Text(palette.displayName.components(separatedBy: " ").first ?? "")
-                                    .structText(.caption2, weight: .medium)
-                                    .foregroundStyle(StructTheme.inkSecondary)
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        Circle()
+                                            .fill(palette.baseColor)
+                                            .frame(width: 40, height: 40)
+                                            .overlay {
+                                                if selectedAccent == palette {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.system(size: 14, weight: .bold))
+                                                        .foregroundStyle(.white)
+                                                }
+                                            }
+                                        Text(palette.displayName.components(separatedBy: " ").first ?? "")
+                                            .structText(.caption2, weight: .medium)
+                                            .foregroundStyle(StructTheme.inkSecondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .padding(16)
+                        .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 20, style: .continuous))
                     }
-                }
-                .padding(16)
-                .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 20, style: .continuous))
-            }
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Typography")
-                    .structText(.caption, weight: .semibold)
-                    .foregroundStyle(StructTheme.inkSecondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Typography")
+                            .structText(.caption, weight: .semibold)
+                            .foregroundStyle(StructTheme.inkSecondary)
 
-                ForEach(AppFontStyle.allCases) { style in
-                    Button {
-                        AudioHapticEngine.shared.playSelectionTick()
-                        selectedFontStyle = style
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(style.displayName)
-                                    .structText(.subheadline, weight: .semibold)
-                                    .foregroundStyle(StructTheme.inkPrimary)
-                                Text(style.subtitle)
-                                    .structText(.caption)
-                                    .foregroundStyle(StructTheme.inkSecondary)
+                        ForEach(AppFontStyle.allCases) { style in
+                            Button {
+                                AudioHapticEngine.shared.playSelectionTick()
+                                selectedFontStyle = style
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(style.displayName)
+                                            .structText(.subheadline, weight: .semibold)
+                                            .foregroundStyle(StructTheme.inkPrimary)
+                                        Text(style.subtitle)
+                                            .structText(.caption)
+                                            .foregroundStyle(StructTheme.inkSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: selectedFontStyle == style ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(selectedFontStyle == style ? selectedAccent.baseColor : StructTheme.inkTertiary)
+                                        .font(.system(size: 20))
+                                }
+                                .padding(14)
+                                .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
                             }
-                            Spacer()
-                            Image(systemName: selectedFontStyle == style ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selectedFontStyle == style ? selectedAccent.baseColor : StructTheme.inkTertiary)
-                                .font(.system(size: 20))
+                            .buttonStyle(.plain)
                         }
-                        .padding(14)
-                        .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 16, style: .continuous))
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
             }
-
-            Spacer()
+            .scrollIndicators(.hidden)
 
             primaryActionButton(title: "Start Planning") {
                 completeOnboarding()
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 28)
     }
 
     private func heroPreviewPill(icon: String, title: String, color: TaskPaletteColor, time: String) -> some View {

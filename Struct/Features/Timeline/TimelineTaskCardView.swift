@@ -102,15 +102,20 @@ struct TimelineTaskCardView: View {
                                 .foregroundStyle(StructTheme.inkSecondary)
 
                             if block.energyImpact != .neutral {
-                                Text(block.energyPoints > 0 ? "-\(block.energyPoints)⚡" : "+\(abs(block.energyPoints))⚡")
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .foregroundStyle(block.energyPoints > 0 ? StructTheme.liveIndicator : StructTheme.energyRecharge)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(
-                                        (block.energyPoints > 0 ? StructTheme.liveIndicator : StructTheme.energyRecharge).opacity(0.14),
-                                        in: .capsule
-                                    )
+                                HStack(spacing: 2) {
+                                    Text(block.energyPoints > 0 ? "-\(block.energyPoints)" : "+\(abs(block.energyPoints))")
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 9, weight: .bold))
+                                }
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(block.energyPoints > 0 ? StructTheme.liveIndicator : StructTheme.energyRecharge)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    (block.energyPoints > 0 ? StructTheme.liveIndicator : StructTheme.energyRecharge).opacity(0.14),
+                                    in: .capsule
+                                )
                             }
                         }
                     }
