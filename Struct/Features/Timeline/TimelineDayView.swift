@@ -1,0 +1,259 @@
+import SwiftData
+import SwiftUI
+
+struct TimelineDayView: View {
+    let date: Date
+    let allTasks: [PlannerTask]
+    let dragCoordinator: SpatialDragCoordinator
+    let onTapTask: (PlannerTask) -> Void
+    let onFocusTask: (PlannerTask) -> Void
+    let onTapGap: (FreeTimeGap) -> Void
+    let onDropComplete: ((ActiveDragPayload, DragDropTarget)) -> Void
+    let onPullToWeek: () -> Void
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var hasTriggeredPullToWeek = false
+
+    private var preferences: AppPreferences { .shared }
+    private var calendar: Calendar { .current }
+
+    var body: some View {
+        let dayKey = DayKeyFormatter.string(from: date, calendar: calendar)
+        let isToday = calendar.isDateInToday(date)
+        let allDayTasks = allTasks
+            .filter { $0.isAllDay && $0.occurs(on: date, calendar: calendar) }
+            .sorted { $0.allDayOrder < $1.allDayOrder }
+        let blocks = TimelineLayoutEngine.dayBlocks(from: allTasks, on: date, calendar: calendar)
+        let slots = TimelineLayoutEngine.buildSlots(
+            blocks: blocks,
+            includeGaps: preferences.densityMode != .minimal
+        )
+        let accent = TaskColorStyle(token: preferences.defaultColorToken).badgeColor
+
+        VStack(spacing: 0) {
+            AllDayStripView(
+                date: date,
+                allDayTasks: allDayTasks,
+                dragCoordinator: dragCoordinator,
+                onTapTask: onTapTask,
+                onToggleComplete: { task in
+                    StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
+                        task.toggleCompleted(on: dayKey)
+                        try? modelContext.save()
+                    }
+                    if task.isCompleted(on: dayKey) {
+                        AudioHapticEngine.shared.playCompletionFeedback()
+                    } else {
+                        AudioHapticEngine.shared.playSelectionTick()
+                    }
+                },
+                onDropComplete: onDropComplete
+            )
+
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let nowMinute = DayKeyFormatter.minuteOfDay(from: context.date, calendar: calendar)
+
+                ScrollView {
+                    ZStack(alignment: .topLeading) {
+                        if slots.isEmpty {
+                            emptyDayCard(accent: accent)
+                                .padding(.top, 24)
+                                .padding(.horizontal, 20)
+                        } else {
+                            LazyVStack(spacing: TimelineLayoutEngine.slotSpacing) {
+                                ForEach(slots) { slot in
+                                    switch slot {
+                                    case .task(let block):
+                                        let modelTask = allTasks.first { $0.id == block.taskID }
+                                        let isActiveNow = isToday && nowMinute >= block.startMinute && nowMinute < block.endMinute
+                                        let isDragged = isTaskCurrentlyDragged(block.taskID)
+
+                                        TimelineTaskCardView(
+                                            block: block,
+                                            task: modelTask,
+                                            dayKey: dayKey,
+                                            density: preferences.densityMode,
+                                            isActiveNow: isActiveNow,
+                                            isBeingDragged: isDragged,
+                                            onTapCard: {
+                                                if let modelTask { onTapTask(modelTask) }
+                                            },
+                                            onToggleComplete: {
+                                                guard let modelTask else { return }
+                                                StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
+                                                    modelTask.toggleCompleted(on: dayKey)
+                                                    try? modelContext.save()
+                                                }
+                                                if modelTask.isCompleted(on: dayKey) {
+                                                    AudioHapticEngine.shared.playCompletionFeedback()
+                                                } else {
+                                                    AudioHapticEngine.shared.playSelectionTick()
+                                                }
+                                            },
+                                            onToggleSubtask: { sub in
+                                                StructMotion.run(StructMotion.crispTap, reduceMotion: reduceMotion) {
+                                                    sub.isCompleted.toggle()
+                                                    try? modelContext.save()
+                                                }
+                                            },
+                                            onStartFocus: {
+                                                if let modelTask { onFocusTask(modelTask) }
+                                            },
+                                            onDragChanged: { location in
+                                                guard let modelTask else { return }
+                                                if !dragCoordinator.isDragging {
+                                                    dragCoordinator.beginTaskDrag(task: modelTask, at: location)
+                                                } else {
+                                                    dragCoordinator.updateDrag(
+                                                        to: location,
+                                                        onSwitchDay: { _ in },
+                                                        onOpenInbox: {}
+                                                    )
+                                                }
+                                            },
+                                            onDragEnded: {
+                                                if let res = dragCoordinator.endDrag() {
+                                                    onDropComplete(res)
+                                                } else {
+                                                    dragCoordinator.cancelDrag()
+                                                }
+                                            }
+                                        )
+
+                                    case .gap(let gap):
+                                        FreeTimeGapRow(
+                                            gap: gap,
+                                            density: preferences.densityMode,
+                                            accentColor: accent,
+                                            onTapGap: { onTapGap(gap) }
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(.top, dragCoordinator.timelineContentTopPadding)
+                            .padding(.bottom, 120)
+                        }
+
+                        // Live Current-Time Line (Today only)
+                        if isToday, let liveY = TimelineLayoutEngine.yOffset(forMinute: nowMinute, in: slots) {
+                            currentTimeIndicator(yOffset: liveY + dragCoordinator.timelineContentTopPadding)
+                        }
+
+                        // Live Drag Drop Insertion Line
+                        if case .timeline(let snappedMinute) = dragCoordinator.currentTarget,
+                           let previewY = TimelineLayoutEngine.yOffset(forMinute: snappedMinute, in: slots) {
+                            dropPreviewIndicator(
+                                yOffset: previewY + dragCoordinator.timelineContentTopPadding,
+                                minute: snappedMinute,
+                                accent: accent
+                            )
+                        }
+                    }
+                }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: CGFloat.self) { geo in
+                    geo.contentOffset.y
+                } action: { _, newOffset in
+                    dragCoordinator.timelineScrollOffsetY = newOffset
+                    if newOffset < -72 && !hasTriggeredPullToWeek && !dragCoordinator.isDragging {
+                        hasTriggeredPullToWeek = true
+                        AudioHapticEngine.shared.playSelectionTick()
+                        onPullToWeek()
+                    } else if newOffset > -20 {
+                        hasTriggeredPullToWeek = false
+                    }
+                }
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named("plannerRoot"))
+                } action: { newFrame in
+                    dragCoordinator.timelineViewportFrame = newFrame
+                }
+                .onChange(of: slots) { _, newSlots in
+                    dragCoordinator.currentSlots = newSlots
+                }
+                .onAppear {
+                    dragCoordinator.currentSlots = slots
+                }
+                .task(id: dragCoordinator.autoScrollVelocity) {
+                    let velocity = dragCoordinator.autoScrollVelocity
+                    guard velocity != 0 else { return }
+                    while !Task.isCancelled {
+                        let nextY = max(0, dragCoordinator.timelineScrollOffsetY + velocity)
+                        scrollPosition.scrollTo(y: nextY)
+                        try? await Task.sleep(for: .milliseconds(32))
+                    }
+                }
+            }
+        }
+    }
+
+    private func currentTimeIndicator(yOffset: CGFloat) -> some View {
+        let leadingX: CGFloat = preferences.densityMode == .minimal ? 29 : 87
+        return HStack(spacing: 0) {
+            Spacer().frame(width: leadingX)
+            Circle()
+                .fill(StructTheme.liveIndicator)
+                .frame(width: 10, height: 10)
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [StructTheme.liveIndicator, StructTheme.liveIndicator.opacity(0.1)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(height: 1.8)
+        }
+        .padding(.trailing, 18)
+        .offset(y: max(4, yOffset - 5))
+        .allowsHitTesting(false)
+    }
+
+    private func dropPreviewIndicator(yOffset: CGFloat, minute: Int, accent: Color) -> some View {
+        let leadingX: CGFloat = preferences.densityMode == .minimal ? 18 : 66
+        return HStack(spacing: 8) {
+            Spacer().frame(width: leadingX)
+            Text(DayKeyFormatter.formatTime(minuteOfDay: minute))
+                .structText(.caption2, weight: .bold, monospacedDigits: true)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(accent, in: .capsule)
+
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(accent.opacity(0.4))
+                .frame(height: 3)
+        }
+        .padding(.trailing, 18)
+        .offset(y: max(6, yOffset - 10))
+        .allowsHitTesting(false)
+        .animation(StructMotion.snappy, value: yOffset)
+    }
+
+    private func emptyDayCard(accent: Color) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "sun.haze.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(accent)
+            Text("A clean, calm day")
+                .structText(.headline, weight: .bold)
+                .foregroundStyle(StructTheme.inkPrimary)
+            Text("Tap or drag the + button below directly into this space to add your first block.")
+                .structText(.subheadline)
+                .foregroundStyle(StructTheme.inkSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity)
+        .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 24, style: .continuous))
+    }
+
+    private func isTaskCurrentlyDragged(_ id: UUID) -> Bool {
+        if case .movingTask(let draggedID, _, _, _, _, _, _) = dragCoordinator.payload {
+            return draggedID == id
+        }
+        return false
+    }
+}
