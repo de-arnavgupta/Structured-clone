@@ -192,6 +192,11 @@ struct FocusTimerView: View {
                         AudioHapticEngine.shared.playSelectionTick()
                         isRunning.toggle()
                         lastTickDate = Date()
+                        FocusLiveActivityManager.shared.update(
+                            remainingSeconds: remainingSeconds,
+                            isPaused: !isRunning,
+                            isBreakPhase: isBreakPhase
+                        )
                     } label: {
                         Label(isRunning ? "Pause" : "Resume", systemImage: isRunning ? "pause.fill" : "play.fill")
                             .structText(.headline, weight: .semibold)
@@ -229,6 +234,7 @@ struct FocusTimerView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            FocusLiveActivityManager.shared.endAll()
         }
         .task {
             while !Task.isCancelled {
@@ -243,8 +249,18 @@ struct FocusTimerView: View {
                         let nextMins = breakOrWorkMinutes(for: preset, isBreak: isBreakPhase)
                         totalSeconds = nextMins * 60
                         remainingSeconds = totalSeconds
+                        FocusLiveActivityManager.shared.update(
+                            remainingSeconds: remainingSeconds,
+                            isPaused: false,
+                            isBreakPhase: isBreakPhase
+                        )
                     } else {
                         isRunning = false
+                        FocusLiveActivityManager.shared.update(
+                            remainingSeconds: 0,
+                            isPaused: true,
+                            isBreakPhase: isBreakPhase
+                        )
                     }
                 }
             }
@@ -268,6 +284,7 @@ struct FocusTimerView: View {
         totalSeconds = mins * 60
         remainingSeconds = totalSeconds
         isRunning = true
+        FocusLiveActivityManager.shared.start(task: task, durationSeconds: totalSeconds, isBreakPhase: false)
     }
 
     private func breakOrWorkMinutes(for preset: FocusIntervalPreset, isBreak: Bool) -> Int {
