@@ -52,8 +52,11 @@ struct TimelineDayView: View {
                 onDropComplete: onDropComplete
             )
 
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let relation = TimelineLayoutEngine.dayRelation(for: date, relativeTo: context.date, calendar: calendar)
+                let nowSecond = DayKeyFormatter.secondOfDay(from: context.date, calendar: calendar)
                 let nowMinute = DayKeyFormatter.minuteOfDay(from: context.date, calendar: calendar)
+                let exactNowMinute = Double(nowSecond) / 60.0
 
                 ScrollView {
                     ZStack(alignment: .topLeading) {
@@ -68,6 +71,13 @@ struct TimelineDayView: View {
                                     case .task(let block):
                                         let modelTask = allTasks.first { $0.id == block.taskID }
                                         let isActiveNow = isToday && nowMinute >= block.startMinute && nowMinute < block.endMinute
+                                        let progress = TimelineLayoutEngine.progressFraction(
+                                            startMinute: block.startMinute,
+                                            durationMinutes: block.durationMinutes,
+                                            isCompleted: block.isCompleted,
+                                            dayRelation: relation,
+                                            secondOfDay: nowSecond
+                                        )
                                         let isDragged = isTaskCurrentlyDragged(block.taskID)
 
                                         TimelineTaskCardView(
@@ -76,6 +86,7 @@ struct TimelineDayView: View {
                                             dayKey: dayKey,
                                             density: preferences.densityMode,
                                             isActiveNow: isActiveNow,
+                                            progress: progress,
                                             isBeingDragged: isDragged,
                                             onTapCard: {
                                                 if let modelTask { onTapTask(modelTask) }
@@ -137,8 +148,9 @@ struct TimelineDayView: View {
                         }
 
                         // Live Current-Time Line (Today only)
-                        if isToday, let liveY = TimelineLayoutEngine.yOffset(forMinute: nowMinute, in: slots) {
+                        if isToday, let liveY = TimelineLayoutEngine.yOffset(forExactMinute: exactNowMinute, in: slots) {
                             currentTimeIndicator(yOffset: liveY + dragCoordinator.timelineContentTopPadding)
+                                .zIndex(2)
                         }
 
                         // Live Drag Drop Insertion Line
