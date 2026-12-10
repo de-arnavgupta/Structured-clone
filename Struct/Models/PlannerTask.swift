@@ -320,6 +320,11 @@ nonisolated enum DayKeyFormatter {
         return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
     }
 
+    static func secondOfDay(from date: Date, calendar: Calendar = .current) -> Int {
+        let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return (comps.hour ?? 0) * 3600 + (comps.minute ?? 0) * 60 + (comps.second ?? 0)
+    }
+
     static func formatTime(minuteOfDay: Int, calendar: Calendar = .current) -> String {
         let clamped = max(0, min(1439, minuteOfDay))
         let hour = clamped / 60

@@ -263,4 +263,55 @@ struct StructDomainTests {
         #expect(store.consume() == .openTask(targetID))
         #expect(store.consume() == nil)
     }
+
+    @Test("Timeline progress fraction interpolates accurately across today, past, future, and completed tasks")
+    func timelineProgressFraction() {
+        // 09:00 (540m) for 60 minutes -> 09:00..10:00 (32400s..36000s)
+        let before = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .today, secondOfDay: 30_000
+        )
+        #expect(before == 0.0)
+
+        let halfway = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .today, secondOfDay: 34_200
+        )
+        #expect(abs(halfway - 0.5) < 0.0001)
+
+        let quarter = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .today, secondOfDay: 33_300
+        )
+        #expect(abs(quarter - 0.25) < 0.0001)
+
+        let after = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .today, secondOfDay: 38_000
+        )
+        #expect(after == 1.0)
+
+        let future = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .future, secondOfDay: 34_200
+        )
+        #expect(future == 0.0)
+
+        let completedFuture = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: true, dayRelation: .future, secondOfDay: 0
+        )
+        #expect(completedFuture == 1.0)
+
+        let pastIncomplete = TimelineLayoutEngine.progressFraction(
+            startMinute: 540, durationMinutes: 60, isCompleted: false, dayRelation: .past, secondOfDay: 0
+        )
+        #expect(pastIncomplete == 1.0)
+    }
+
+    @Test("DayRelation classifies yesterday, today, and tomorrow correctly")
+    func dayRelationClassification() {
+        let cal = Calendar(identifier: .gregorian)
+        let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today)!
+
+        #expect(TimelineLayoutEngine.dayRelation(for: yesterday, relativeTo: today, calendar: cal) == .past)
+        #expect(TimelineLayoutEngine.dayRelation(for: today, relativeTo: today, calendar: cal) == .today)
+        #expect(TimelineLayoutEngine.dayRelation(for: tomorrow, relativeTo: today, calendar: cal) == .future)
+    }
 }

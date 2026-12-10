@@ -6,6 +6,7 @@ struct TimelineTaskCardView: View {
     let dayKey: String
     let density: TimelineDensityMode
     let isActiveNow: Bool
+    let progress: Double
     let isBeingDragged: Bool
     let onTapCard: () -> Void
     let onToggleComplete: () -> Void
@@ -17,10 +18,13 @@ struct TimelineTaskCardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressed = false
+    @State private var measuredCardHeight: CGFloat = 0
 
     var body: some View {
         let style = TaskColorStyle(token: block.colorToken)
         let subtasks = task?.sortedSubtasks ?? []
+        let clampedProgress = max(0.0, min(1.0, progress))
+        let pillHeight = max(block.height, measuredCardHeight)
 
         HStack(alignment: .top, spacing: 0) {
             // Left Timestamp Column (hidden in Minimal mode)
@@ -41,32 +45,13 @@ struct TimelineTaskCardView: View {
                 .padding(.trailing, 8)
             }
 
-            // Vertical Spine + Circular Icon Node
-            ZStack(alignment: .top) {
-                Rectangle()
-                    .fill(StructTheme.spineLine)
-                    .frame(width: 2)
-                    .frame(maxHeight: .infinity)
-
-                ZStack {
-                    Circle()
-                        .fill(style.badgeColor)
-                        .frame(width: 40, height: 40)
-                        .shadow(color: style.badgeColor.opacity(0.28), radius: isActiveNow ? 8 : 3, y: 2)
-
-                    if isActiveNow && !block.isCompleted {
-                        Circle()
-                            .strokeBorder(StructTheme.liveIndicator, lineWidth: 2.5)
-                            .frame(width: 46, height: 46)
-                    }
-
-                    Image(systemName: block.iconName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .padding(.top, 10)
-            }
-            .frame(width: 48)
+            // Vertical Spine + Elongated Progress Pill
+            elongatedSpinePill(
+                style: style,
+                height: pillHeight,
+                progress: clampedProgress
+            )
+            .frame(width: 48, height: pillHeight)
             .padding(.trailing, 8)
 
             // Squircle Task Card
@@ -195,10 +180,34 @@ struct TimelineTaskCardView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: block.height, alignment: .topLeading)
-            .background(
-                style.cardBackground(colorScheme: colorScheme, isCompleted: block.isCompleted),
-                in: .rect(cornerRadius: StructTheme.cardCornerRadius, style: .continuous)
-            )
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { newHeight in
+                if abs(measuredCardHeight - newHeight) > 0.5 {
+                    measuredCardHeight = newHeight
+                }
+            }
+            .background {
+                ZStack(alignment: .top) {
+                    style.cardBackground(colorScheme: colorScheme, isCompleted: block.isCompleted)
+
+                    if clampedProgress > 0 && clampedProgress < 1 && !block.isCompleted {
+                        GeometryReader { geo in
+                            let elapsedHeight = geo.size.height * clampedProgress
+                            VStack(spacing: 0) {
+                                Rectangle()
+                                    .fill(style.badgeColor.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                                    .frame(height: elapsedHeight)
+                                Rectangle()
+                                    .fill(style.badgeColor.opacity(0.26))
+                                    .frame(height: 1)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+                .clipShape(.rect(cornerRadius: StructTheme.cardCornerRadius, style: .continuous))
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: StructTheme.cardCornerRadius, style: .continuous)
                     .strokeBorder(
@@ -236,5 +245,86 @@ struct TimelineTaskCardView: View {
         }
         .padding(.trailing, 16)
         .padding(.leading, density == .minimal ? 10 : 8)
+    }
+
+    @ViewBuilder
+    private func elongatedSpinePill(
+        style: TaskColorStyle,
+        height: CGFloat,
+        progress: Double
+    ) -> some View {
+        let trackOpacity: Double = colorScheme == .dark ? 0.26 : 0.18
+        let filledColor = style.badgeColor.opacity(block.isCompleted ? 0.68 : 1.0)
+        let symbolSize: CGFloat = height >= 96 ? 18 : 16
+
+        ZStack {
+            Rectangle()
+                .fill(StructTheme.spineLine)
+                .frame(width: 2, height: height)
+
+            GeometryReader { geo in
+                let filledHeight = geo.size.height * progress
+
+                ZStack {
+                    // Opaque canvas mask so the vertical spine doesn't bleed inside translucent pills
+                    Capsule()
+                        .fill(StructTheme.paperCanvas)
+
+                    // Remaining / unfilled track
+                    Capsule()
+                        .fill(style.badgeColor.opacity(block.isCompleted ? trackOpacity * 0.7 : trackOpacity))
+
+                    // Top-down proportional elapsed fill
+                    VStack(spacing: 0) {
+                        Rectangle()
+                            .fill(filledColor)
+                            .frame(height: filledHeight)
+                        Spacer(minLength: 0)
+                    }
+
+                    // Crisp boundary highlight during an active interval
+                    if progress > 0.02 && progress < 0.98 && !block.isCompleted {
+                        VStack(spacing: 0) {
+                            Spacer()
+                                .frame(height: max(0, filledHeight - 1))
+                            Rectangle()
+                                .fill(Color.white.opacity(0.65))
+                                .frame(height: 1.5)
+                            Spacer(minLength: 0)
+                        }
+                    }
+
+                    // Dual-contrast centered SF Symbol (adapts seamlessly across fill line)
+                    Image(systemName: block.iconName)
+                        .font(.system(size: symbolSize, weight: .semibold))
+                        .foregroundStyle(block.isCompleted ? .white : style.badgeColor)
+
+                    Image(systemName: block.iconName)
+                        .font(.system(size: symbolSize, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .mask(alignment: .top) {
+                            Rectangle()
+                                .frame(height: filledHeight)
+                        }
+                }
+                .clipShape(.capsule)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            isActiveNow && !block.isCompleted
+                                ? style.badgeColor.opacity(0.85)
+                                : style.badgeColor.opacity(colorScheme == .dark ? 0.42 : 0.32),
+                            lineWidth: isActiveNow && !block.isCompleted ? 1.5 : 1
+                        )
+                )
+                .shadow(
+                    color: style.badgeColor.opacity(isActiveNow && !block.isCompleted ? 0.26 : 0.14),
+                    radius: isActiveNow && !block.isCompleted ? 8 : 3,
+                    y: 2
+                )
+                .animation(reduceMotion ? .none : .smooth(duration: 0.45), value: progress)
+            }
+            .frame(width: 42, height: height)
+        }
     }
 }

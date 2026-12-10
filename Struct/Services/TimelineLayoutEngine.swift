@@ -90,6 +90,12 @@ nonisolated struct EnergySummary: Equatable, Sendable {
     }
 }
 
+nonisolated enum DayRelation: Equatable, Sendable {
+    case past
+    case today
+    case future
+}
+
 nonisolated enum TimelineLayoutEngine {
     static let minimumGapMinutes = 15
     static let slotSpacing: CGFloat = 10
@@ -170,20 +176,72 @@ nonisolated enum TimelineLayoutEngine {
     }
 
     nonisolated static func yOffset(forMinute minute: Int, in slots: [TimelineSlot]) -> CGFloat? {
+        yOffset(forExactMinute: Double(minute), in: slots)
+    }
+
+    nonisolated static func yOffset(forExactMinute minute: Double, in slots: [TimelineSlot]) -> CGFloat? {
         guard !slots.isEmpty else { return nil }
         var yCursor: CGFloat = 0
         for slot in slots {
-            if minute <= slot.startMinute {
+            let start = Double(slot.startMinute)
+            let end = Double(slot.endMinute)
+            if minute <= start {
                 return yCursor
             }
-            if minute <= slot.endMinute {
-                let span = max(1, slot.endMinute - slot.startMinute)
-                let fraction = CGFloat(minute - slot.startMinute) / CGFloat(span)
+            if minute <= end {
+                let span = max(1.0, end - start)
+                let fraction = CGFloat((minute - start) / span)
                 return yCursor + slot.height * fraction
             }
             yCursor += slot.height + slotSpacing
         }
         return yCursor
+    }
+
+    nonisolated static func dayRelation(
+        for date: Date,
+        relativeTo referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> DayRelation {
+        let targetDay = calendar.startOfDay(for: date)
+        let today = calendar.startOfDay(for: referenceDate)
+        if targetDay < today {
+            return .past
+        } else if targetDay > today {
+            return .future
+        }
+        return .today
+    }
+
+    nonisolated static func progressFraction(
+        startMinute: Int,
+        durationMinutes: Int,
+        isCompleted: Bool,
+        dayRelation: DayRelation,
+        secondOfDay: Int
+    ) -> Double {
+        if isCompleted {
+            return 1.0
+        }
+        switch dayRelation {
+        case .past:
+            return 1.0
+        case .future:
+            return 0.0
+        case .today:
+            let startSecond = Double(max(0, startMinute)) * 60.0
+            let clampedDuration = max(1, durationMinutes)
+            let endMinute = min(1440, startMinute + clampedDuration)
+            let endSecond = max(startSecond + 60.0, Double(endMinute) * 60.0)
+            let nowSecond = Double(secondOfDay)
+            if nowSecond <= startSecond {
+                return 0.0
+            }
+            if nowSecond >= endSecond {
+                return 1.0
+            }
+            return max(0.0, min(1.0, (nowSecond - startSecond) / (endSecond - startSecond)))
+        }
     }
 
     nonisolated static func snap(minute: Int, step: Int = 15) -> Int {
