@@ -111,7 +111,7 @@ struct StructDomainTests {
     @Test("Recurring tasks track per-day completion and exclusions independently")
     @MainActor
     func recurringTaskLifecycle() throws {
-        let container = try SharedContainer.makeModelContainer(inMemory: true)
+        let container = try ModelContainerFactory.makeModelContainer(inMemory: true)
         let context = container.mainContext
 
         let calendar = Calendar(identifier: .gregorian)
@@ -146,7 +146,7 @@ struct StructDomainTests {
     @Test("JSON backup export and restore round-trips tasks and subtasks")
     @MainActor
     func jsonBackupRoundTrip() throws {
-        let container = try SharedContainer.makeModelContainer(inMemory: true)
+        let container = try ModelContainerFactory.makeModelContainer(inMemory: true)
         let context = container.mainContext
 
         let task = PlannerTask(
@@ -168,7 +168,7 @@ struct StructDomainTests {
         try data.write(to: tempURL)
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let restoreContainer = try SharedContainer.makeModelContainer(inMemory: true)
+        let restoreContainer = try ModelContainerFactory.makeModelContainer(inMemory: true)
         let restoreContext = restoreContainer.mainContext
         try BackupExportService.restoreBackup(from: tempURL, into: restoreContext)
 
@@ -207,5 +207,60 @@ struct StructDomainTests {
         }
         prefs.densityMode = (initialDensity == .full) ? .minimal : .full
         #expect(didChangeDensity == true)
+    }
+
+    @Test("WidgetSnapshotStore persists and reloads timeline and inbox snapshots")
+    func widgetSnapshotRoundTrip() {
+        let taskID = UUID()
+        let inboxID = UUID()
+        let snapshot = WidgetDaySnapshot(
+            upcomingBlocks: [
+                WidgetTaskItem(
+                    id: taskID,
+                    title: "Architecture Spec",
+                    iconName: "doc.text.fill",
+                    colorToken: "coral",
+                    startMinute: 570,
+                    durationMinutes: 45,
+                    isCompleted: false,
+                    isAllDay: false
+                )
+            ],
+            inboxItems: [
+                WidgetTaskItem(
+                    id: inboxID,
+                    title: "Order adapters",
+                    iconName: "shippingbox.fill",
+                    colorToken: "sage",
+                    startMinute: nil,
+                    durationMinutes: 15,
+                    isCompleted: false,
+                    isAllDay: false
+                )
+            ],
+            dailyEnergyUsed: 35,
+            dailyEnergyLimit: 100,
+            updatedAt: Date(timeIntervalSince1970: 1_765_000_000)
+        )
+
+        WidgetSnapshotStore.save(snapshot)
+        let loaded = WidgetSnapshotStore.load()
+
+        #expect(loaded.upcomingBlocks.first?.id == taskID)
+        #expect(loaded.upcomingBlocks.first?.title == "Architecture Spec")
+        #expect(loaded.inboxItems.first?.id == inboxID)
+        #expect(loaded.dailyEnergyUsed == 35)
+    }
+
+    @Test("PendingIntentActionStore consumes queued intent deep links once")
+    @MainActor
+    func pendingIntentActionConsumeOnce() {
+        let store = PendingIntentActionStore.shared
+        _ = store.consume()
+
+        let targetID = UUID()
+        store.pendingAction = .openTask(targetID)
+        #expect(store.consume() == .openTask(targetID))
+        #expect(store.consume() == nil)
     }
 }

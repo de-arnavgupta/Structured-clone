@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftData
 import SwiftUI
 import TipKit
@@ -41,6 +42,7 @@ struct RootShellView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
 
     @Query(sort: \PlannerTask.createdAt) private var allTasks: [PlannerTask]
 
@@ -140,15 +142,36 @@ struct RootShellView: View {
         }
         .task {
             await refreshExternalAndNotifications()
+            syncWidgetAndSpotlight()
             BackupExportService.writeDailyBackupIfNeeded(tasks: allTasks, retentionCount: preferences.backupRetentionCount)
         }
         .onChange(of: allTasks.count) { _, _ in
+            syncWidgetAndSpotlight()
             Task {
                 await NotificationScheduler.shared.syncNotifications(
                     for: allTasks,
                     morningPlanningEnabled: preferences.morningPlanningEnabled,
                     overdueNudgeEnabled: preferences.overdueNudgeEnabled
                 )
+            }
+        }
+        .onChange(of: PendingIntentActionStore.shared.pendingAction) { _, newAction in
+            guard newAction != nil else { return }
+            handlePendingDeepLink()
+        }
+        .onAppear {
+            handlePendingDeepLink()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .inactive || newPhase == .background {
+                syncWidgetAndSpotlight()
+            }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { userActivity in
+            if let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+               let uuid = UUID(uuidString: identifier),
+               let match = allTasks.first(where: { $0.id == uuid }) {
+                editorPresentation = TaskEditorPresentation(taskID: match.id)
             }
         }
     }
@@ -680,5 +703,81 @@ struct RootShellView: View {
             morningPlanningEnabled: preferences.morningPlanningEnabled,
             overdueNudgeEnabled: preferences.overdueNudgeEnabled
         )
+    }
+
+    private func syncWidgetAndSpotlight() {
+        let today = Date()
+        let dayBlocks = TimelineLayoutEngine.dayBlocks(from: allTasks, on: today)
+        let currentMinute = DayKeyFormatter.minuteOfDay(from: today)
+        let upcoming = dayBlocks
+            .filter { !$0.isCompleted && $0.endMinute >= currentMinute }
+            .map { block in
+                WidgetTaskItem(
+                    id: block.taskID,
+                    title: block.title,
+                    iconName: block.iconName,
+                    colorToken: block.colorToken,
+                    startMinute: block.startMinute,
+                    durationMinutes: block.durationMinutes,
+                    isCompleted: block.isCompleted,
+                    isAllDay: false
+                )
+            }
+        let inbox = allTasks
+            .filter { $0.isInbox && !$0.isHiddenLocally && !$0.isCompleted }
+            .map { task in
+                WidgetTaskItem(
+                    id: task.id,
+                    title: task.title,
+                    iconName: task.iconName,
+                    colorToken: task.colorToken,
+                    startMinute: nil,
+                    durationMinutes: task.durationMinutes,
+                    isCompleted: task.isCompleted,
+                    isAllDay: false
+                )
+            }
+        let energy = TimelineLayoutEngine.computeEnergySummary(
+            forTimedBlocks: dayBlocks,
+            dailyLimit: preferences.dailyEnergyLimit
+        )
+        WidgetSnapshotStore.save(
+            WidgetDaySnapshot(
+                upcomingBlocks: upcoming,
+                inboxItems: inbox,
+                dailyEnergyUsed: energy.netUsedPoints,
+                dailyEnergyLimit: energy.dailyLimit,
+                updatedAt: Date()
+            )
+        )
+        Task {
+            await SpotlightIndexer.reindex(tasks: allTasks)
+        }
+    }
+
+    private func handlePendingDeepLink() {
+        guard let action = PendingIntentActionStore.shared.consume() else { return }
+        switch action {
+        case .createTimelineTask:
+            selectedTab = .timeline
+            perspective = .daily
+            editorPresentation = TaskEditorPresentation(
+                prefilledDayKey: DayKeyFormatter.string(from: selectedDate),
+                prefilledStartMinute: TimelineLayoutEngine.snap(minute: DayKeyFormatter.minuteOfDay(from: Date()))
+            )
+        case .createInboxTask:
+            selectedTab = .inbox
+            editorPresentation = TaskEditorPresentation(prefilledInbox: true)
+        case .openTask(let id):
+            editorPresentation = TaskEditorPresentation(taskID: id)
+        case .focusCurrentTask:
+            let todayBlocks = TimelineLayoutEngine.dayBlocks(from: allTasks, on: Date())
+            let currentMinute = DayKeyFormatter.minuteOfDay(from: Date())
+            if let active = todayBlocks.first(where: { !$0.isCompleted && !$0.isBookendAnchor && $0.endMinute >= currentMinute }) {
+                focusedTaskID = active.taskID
+            } else if let next = todayBlocks.first(where: { !$0.isCompleted && !$0.isBookendAnchor }) {
+                focusedTaskID = next.taskID
+            }
+        }
     }
 }
