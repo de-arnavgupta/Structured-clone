@@ -1,0 +1,181 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Struct
+
+@Suite("Struct Domain Logic & Timeline Engine")
+struct StructDomainTests {
+
+    @Test("Gap detection inserts free time only when >= 15 minutes")
+    func timelineGapDetection() {
+        let b1 = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Morning", notes: "",
+            iconName: "sun.max.fill", colorToken: "butter",
+            startMinute: 480, durationMinutes: 30,
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .neutral, subtaskCount: 0, completedSubtaskCount: 0,
+            height: TimelineLayoutEngine.cardHeight(durationMinutes: 30, visibleSubtasksCount: 0)
+        )
+        let b2 = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Short Break", notes: "",
+            iconName: "cup.and.saucer.fill", colorToken: "peach",
+            startMinute: 520, durationMinutes: 15, // only 10m gap after b1
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .rechargingLow, subtaskCount: 0, completedSubtaskCount: 0,
+            height: TimelineLayoutEngine.cardHeight(durationMinutes: 15, visibleSubtasksCount: 0)
+        )
+        let b3 = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Deep Work", notes: "",
+            iconName: "laptopcomputer", colorToken: "coral",
+            startMinute: 600, durationMinutes: 90, // 65m gap after b2
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .drainingHigh, subtaskCount: 2, completedSubtaskCount: 1,
+            height: TimelineLayoutEngine.cardHeight(durationMinutes: 90, visibleSubtasksCount: 2)
+        )
+
+        let slots = TimelineLayoutEngine.buildSlots(blocks: [b3, b1, b2], includeGaps: true)
+        #expect(slots.count == 4) // b1, b2, gap(535->600), b3
+        if case .gap(let gap) = slots[2] {
+            #expect(gap.startMinute == 535)
+            #expect(gap.durationMinutes == 65)
+        } else {
+            Issue.record("Expected free time gap at index 2")
+        }
+
+        let minimalSlots = TimelineLayoutEngine.buildSlots(blocks: [b1, b2, b3], includeGaps: false)
+        #expect(minimalSlots.count == 3)
+    }
+
+    @Test("Card height clamps cleanly across 5m to 300m durations")
+    func cardHeightClamping() {
+        let shortH = TimelineLayoutEngine.cardHeight(durationMinutes: 5, visibleSubtasksCount: 0)
+        let medH = TimelineLayoutEngine.cardHeight(durationMinutes: 60, visibleSubtasksCount: 0)
+        let longH = TimelineLayoutEngine.cardHeight(durationMinutes: 300, visibleSubtasksCount: 0)
+        let withSubtasks = TimelineLayoutEngine.cardHeight(durationMinutes: 60, visibleSubtasksCount: 3)
+
+        #expect(shortH >= 66)
+        #expect(medH > shortH)
+        #expect(longH <= 220)
+        #expect(withSubtasks > medH)
+    }
+
+    @Test("Y-offset maps back to snapped 15-minute slots")
+    func coordinateSnapping() {
+        let b1 = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Work", notes: "",
+            iconName: "laptopcomputer", colorToken: "coral",
+            startMinute: 540, durationMinutes: 60,
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .neutral, subtaskCount: 0, completedSubtaskCount: 0,
+            height: 100
+        )
+        let slots = TimelineLayoutEngine.buildSlots(blocks: [b1], includeGaps: true)
+        let midY = TimelineLayoutEngine.yOffset(forMinute: 570, in: slots)
+        #expect(midY != nil)
+        let snapped = TimelineLayoutEngine.snappedMinuteOfDay(forLocalY: midY ?? 50, in: slots, stepMinutes: 15)
+        #expect(snapped == 570)
+    }
+
+    @Test("Energy Monitor computes net load and overload correctly")
+    func energyCalculations() {
+        let draining = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Deep Work", notes: "",
+            iconName: "laptopcomputer", colorToken: "coral",
+            startMinute: 540, durationMinutes: 120,
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .drainingHigh, subtaskCount: 0, completedSubtaskCount: 0, height: 120
+        )
+        let recharging = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Walk", notes: "",
+            iconName: "figure.walk", colorToken: "sage",
+            startMinute: 720, durationMinutes: 60,
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .rechargingHigh, subtaskCount: 0, completedSubtaskCount: 0, height: 80
+        )
+
+        let summary = TimelineLayoutEngine.computeEnergySummary(forTimedBlocks: [draining, recharging], dailyLimit: 35)
+        #expect(summary.drainedPoints == 60)
+        #expect(summary.rechargedPoints == 20)
+        #expect(summary.netUsedPoints == 40)
+        #expect(summary.isOverloaded == true)
+    }
+
+    @Test("IconSuggestionEngine matches task titles semantically")
+    func iconMatching() {
+        #expect(IconSuggestionEngine.suggestSymbol(for: "Morning gym workout") == "dumbbell.fill")
+        #expect(IconSuggestionEngine.suggestSymbol(for: "Buy groceries") == "cart.fill")
+        #expect(IconSuggestionEngine.suggestSymbol(for: "Wind down and sleep") == "moon.stars.fill")
+        #expect(IconSuggestionEngine.suggestSymbol(for: "Team video meeting") == "video.fill")
+    }
+
+    @Test("Recurring tasks track per-day completion and exclusions independently")
+    @MainActor
+    func recurringTaskLifecycle() throws {
+        let container = try SharedContainer.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+
+        let calendar = Calendar(identifier: .gregorian)
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12))!
+        let tuesday = calendar.date(byAdding: .day, value: 1, to: monday)!
+        let saturday = calendar.date(byAdding: .day, value: 5, to: monday)!
+
+        let weekdayStandup = PlannerTask(
+            title: "Standup",
+            dayKey: DayKeyFormatter.string(from: monday, calendar: calendar),
+            startMinuteOfDay: 570,
+            durationMinutes: 15,
+            recurrence: .weekdays
+        )
+        context.insert(weekdayStandup)
+
+        #expect(weekdayStandup.occurs(on: monday, calendar: calendar) == true)
+        #expect(weekdayStandup.occurs(on: tuesday, calendar: calendar) == true)
+        #expect(weekdayStandup.occurs(on: saturday, calendar: calendar) == false)
+
+        let mondayKey = DayKeyFormatter.string(from: monday, calendar: calendar)
+        let tuesdayKey = DayKeyFormatter.string(from: tuesday, calendar: calendar)
+
+        weekdayStandup.toggleCompleted(on: mondayKey)
+        #expect(weekdayStandup.isCompleted(on: mondayKey) == true)
+        #expect(weekdayStandup.isCompleted(on: tuesdayKey) == false)
+
+        weekdayStandup.excludedDayKeys.append(tuesdayKey)
+        #expect(weekdayStandup.occurs(on: tuesday, calendar: calendar) == false)
+    }
+
+    @Test("JSON backup export and restore round-trips tasks and subtasks")
+    @MainActor
+    func jsonBackupRoundTrip() throws {
+        let container = try SharedContainer.makeModelContainer(inMemory: true)
+        let context = container.mainContext
+
+        let task = PlannerTask(
+            title: "Prepare Demo",
+            notes: "Check slides",
+            iconName: "laptopcomputer",
+            colorToken: TaskPaletteColor.sky.rawValue,
+            dayKey: "2026-12-10",
+            startMinuteOfDay: 600,
+            durationMinutes: 45,
+            energyImpact: .drainingMedium
+        )
+        task.subtasks.append(TaskSubtask(title: "Export screenshots", isCompleted: true, sortOrder: 0))
+        context.insert(task)
+        try context.save()
+
+        let data = try BackupExportService.makeExportData(from: [task])
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("struct-test-backup.json")
+        try data.write(to: tempURL)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let restoreContainer = try SharedContainer.makeModelContainer(inMemory: true)
+        let restoreContext = restoreContainer.mainContext
+        try BackupExportService.restoreBackup(from: tempURL, into: restoreContext)
+
+        let restored = try restoreContext.fetch(FetchDescriptor<PlannerTask>())
+        #expect(restored.count == 1)
+        #expect(restored.first?.title == "Prepare Demo")
+        #expect(restored.first?.subtasks.count == 1)
+        #expect(restored.first?.subtasks.first?.isCompleted == true)
+    }
+}
