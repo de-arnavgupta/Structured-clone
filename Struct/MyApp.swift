@@ -18,7 +18,7 @@ struct MyApp: App {
         self.isDemoTimeline = demo
 
         do {
-            let container = try SharedContainer.makeModelContainer(inMemory: demo)
+            let container = try ModelContainerFactory.makeModelContainer(inMemory: demo)
             #if DEBUG
             if demo {
                 Self.seedDemoData(into: container.mainContext)
