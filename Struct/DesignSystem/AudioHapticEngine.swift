@@ -9,13 +9,11 @@ final class AudioHapticEngine {
     static let shared = AudioHapticEngine()
 
     var soundEffectsEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "soundEffectsEnabled") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "soundEffectsEnabled") }
+        didSet { UserDefaults.standard.set(soundEffectsEnabled, forKey: "soundEffectsEnabled") }
     }
 
     var hapticsEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "hapticsEnabled") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "hapticsEnabled") }
+        didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "hapticsEnabled") }
     }
 
     private let lightImpact = UIImpactFeedbackGenerator(style: .light)
@@ -29,6 +27,8 @@ final class AudioHapticEngine {
     private var focusBellBuffer: AVAudioPCMBuffer?
 
     private init() {
+        self.soundEffectsEnabled = UserDefaults.standard.object(forKey: "soundEffectsEnabled") as? Bool ?? true
+        self.hapticsEnabled = UserDefaults.standard.object(forKey: "hapticsEnabled") as? Bool ?? true
         prepareHaptics()
     }
 
