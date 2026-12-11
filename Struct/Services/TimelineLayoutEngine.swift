@@ -75,13 +75,33 @@ nonisolated struct FreeTimeGap: Identifiable, Equatable, Sendable {
     }
 }
 
+nonisolated struct OverlapItemPlacement: Identifiable, Equatable, Sendable {
+    let block: TimelineRenderBlock
+    let columnIndex: Int
+    let columnCount: Int
+    let topOffset: CGFloat
+    let height: CGFloat
+
+    var id: UUID { block.id }
+}
+
+nonisolated struct OverlapCluster: Identifiable, Equatable, Sendable {
+    let id: String
+    let startMinute: Int
+    let endMinute: Int
+    let height: CGFloat
+    let placements: [OverlapItemPlacement]
+}
+
 nonisolated enum TimelineSlot: Identifiable, Equatable, Sendable {
     case task(TimelineRenderBlock)
+    case overlapCluster(OverlapCluster)
     case gap(FreeTimeGap)
 
     var id: String {
         switch self {
         case .task(let block): "task-\(block.id.uuidString)"
+        case .overlapCluster(let cluster): "cluster-\(cluster.id)"
         case .gap(let gap): "gap-\(gap.id)"
         }
     }
@@ -89,6 +109,7 @@ nonisolated enum TimelineSlot: Identifiable, Equatable, Sendable {
     var height: CGFloat {
         switch self {
         case .task(let block): block.height
+        case .overlapCluster(let cluster): cluster.height
         case .gap(let gap): gap.height
         }
     }
@@ -96,6 +117,7 @@ nonisolated enum TimelineSlot: Identifiable, Equatable, Sendable {
     var startMinute: Int {
         switch self {
         case .task(let block): block.startMinute
+        case .overlapCluster(let cluster): cluster.startMinute
         case .gap(let gap): gap.startMinute
         }
     }
@@ -103,6 +125,7 @@ nonisolated enum TimelineSlot: Identifiable, Equatable, Sendable {
     var endMinute: Int {
         switch self {
         case .task(let block): block.endMinute
+        case .overlapCluster(let cluster): cluster.endMinute
         case .gap(let gap): gap.endMinute
         }
     }
@@ -158,15 +181,40 @@ nonisolated enum TimelineLayoutEngine {
             return $0.startMinute < $1.startMinute
         }
 
+        // Partition into contiguous overlapping groups
+        var groups: [[TimelineRenderBlock]] = []
+        var currentGroup: [TimelineRenderBlock] = []
+        var groupMaxEnd = 0
+
+        for block in sorted {
+            if currentGroup.isEmpty {
+                currentGroup = [block]
+                groupMaxEnd = block.endMinute
+            } else if block.startMinute < groupMaxEnd {
+                currentGroup.append(block)
+                groupMaxEnd = max(groupMaxEnd, block.endMinute)
+            } else {
+                groups.append(currentGroup)
+                currentGroup = [block]
+                groupMaxEnd = block.endMinute
+            }
+        }
+        if !currentGroup.isEmpty {
+            groups.append(currentGroup)
+        }
+
         var result: [TimelineSlot] = []
         var cursorMinute: Int?
 
-        for block in sorted {
+        for group in groups {
+            let groupStart = group.map(\.startMinute).min() ?? 0
+            let groupEnd = group.map(\.endMinute).max() ?? groupStart
+
             if includeGaps, let previousEnd = cursorMinute {
-                let gapDuration = block.startMinute - previousEnd
+                let gapDuration = groupStart - previousEnd
                 if gapDuration >= minimumGapMinutes {
                     let gap = FreeTimeGap(
-                        id: "\(previousEnd)-\(block.startMinute)",
+                        id: "\(previousEnd)-\(groupStart)",
                         startMinute: previousEnd,
                         durationMinutes: gapDuration,
                         height: gapHeight(durationMinutes: gapDuration)
@@ -174,15 +222,69 @@ nonisolated enum TimelineLayoutEngine {
                     result.append(.gap(gap))
                 }
             }
-            result.append(.task(block))
-            let blockEnd = block.endMinute
-            if let existing = cursorMinute {
-                cursorMinute = max(existing, blockEnd)
+
+            if group.count == 1, let single = group.first {
+                result.append(.task(single))
             } else {
-                cursorMinute = blockEnd
+                result.append(.overlapCluster(makeOverlapCluster(from: group)))
             }
+
+            cursorMinute = max(cursorMinute ?? groupEnd, groupEnd)
         }
         return result
+    }
+
+    private nonisolated static func makeOverlapCluster(from group: [TimelineRenderBlock]) -> OverlapCluster {
+        let clusterStart = group.map(\.startMinute).min() ?? 0
+        let clusterEnd = group.map(\.endMinute).max() ?? (clusterStart + 15)
+        let clusterSpan = max(1, clusterEnd - clusterStart)
+
+        let shortestDuration = max(15, group.map(\.durationMinutes).min() ?? 15)
+        let pxPerMinute = max(1.55, min(2.4, 74.0 / CGFloat(shortestDuration)))
+        let clusterHeight = max(124, min(340, CGFloat(clusterSpan) * pxPerMinute))
+
+        var columnEndMinutes: [Int] = []
+        var assignedColumns: [Int] = []
+
+        for block in group {
+            if let freeColumn = columnEndMinutes.firstIndex(where: { $0 <= block.startMinute }) {
+                columnEndMinutes[freeColumn] = block.endMinute
+                assignedColumns.append(freeColumn)
+            } else if columnEndMinutes.count < 3 {
+                columnEndMinutes.append(block.endMinute)
+                assignedColumns.append(columnEndMinutes.count - 1)
+            } else {
+                // If >3 simultaneous tasks occur, assign to the earliest-finishing column
+                let earliestCol = columnEndMinutes.enumerated().min(by: { $0.element < $1.element })?.offset ?? 0
+                columnEndMinutes[earliestCol] = max(columnEndMinutes[earliestCol], block.endMinute)
+                assignedColumns.append(earliestCol)
+            }
+        }
+
+        let totalColumns = max(2, columnEndMinutes.count)
+        let placements: [OverlapItemPlacement] = zip(group, assignedColumns).map { block, col in
+            let rawTop = (CGFloat(block.startMinute - clusterStart) / CGFloat(clusterSpan)) * clusterHeight
+            let rawHeight = (CGFloat(max(1, block.durationMinutes)) / CGFloat(clusterSpan)) * clusterHeight
+            let clampedHeight = min(clusterHeight, max(70, rawHeight))
+            let clampedTop = min(rawTop, max(0, clusterHeight - clampedHeight))
+
+            return OverlapItemPlacement(
+                block: block,
+                columnIndex: col,
+                columnCount: totalColumns,
+                topOffset: clampedTop,
+                height: clampedHeight
+            )
+        }
+
+        let clusterID = group.map(\.id.uuidString).joined(separator: "_")
+        return OverlapCluster(
+            id: clusterID,
+            startMinute: clusterStart,
+            endMinute: clusterEnd,
+            height: clusterHeight,
+            placements: placements
+        )
     }
 
     nonisolated static func snappedMinuteOfDay(
