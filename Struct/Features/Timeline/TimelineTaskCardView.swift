@@ -8,6 +8,8 @@ struct TimelineTaskCardView: View {
     let isActiveNow: Bool
     let progress: Double
     let isBeingDragged: Bool
+    var isCompactClusterItem: Bool = false
+    var overrideHeight: CGFloat? = nil
     let onTapCard: () -> Void
     let onToggleComplete: () -> Void
     let onToggleSubtask: (TaskSubtask) -> Void
@@ -24,11 +26,12 @@ struct TimelineTaskCardView: View {
         let style = TaskColorStyle(token: block.colorToken)
         let subtasks = task?.sortedSubtasks ?? []
         let clampedProgress = max(0.0, min(1.0, progress))
-        let pillHeight = max(block.height, measuredCardHeight)
+        let targetHeight = overrideHeight ?? block.height
+        let pillHeight = isCompactClusterItem ? targetHeight : max(targetHeight, measuredCardHeight)
 
         HStack(alignment: .top, spacing: 0) {
-            // Left Timestamp Column (hidden in Minimal mode)
-            if density != .minimal {
+            // Left Timestamp Column (hidden in Minimal mode and compact cluster columns)
+            if density != .minimal && !isCompactClusterItem {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(DayKeyFormatter.formatTime(minuteOfDay: block.startMinute))
                         .structText(.caption, weight: isActiveNow ? .bold : .medium, monospacedDigits: true)
@@ -49,10 +52,12 @@ struct TimelineTaskCardView: View {
             elongatedSpinePill(
                 style: style,
                 height: pillHeight,
+                pillWidth: isCompactClusterItem ? 28 : 42,
+                showSpineLine: !isCompactClusterItem,
                 progress: clampedProgress
             )
-            .frame(width: 48, height: pillHeight)
-            .padding(.trailing, 8)
+            .frame(width: isCompactClusterItem ? 32 : 48, height: pillHeight)
+            .padding(.trailing, isCompactClusterItem ? 6 : 8)
 
             // Squircle Task Card
             VStack(alignment: .leading, spacing: 8) {
@@ -120,8 +125,8 @@ struct TimelineTaskCardView: View {
 
                     Spacer(minLength: 4)
 
-                    HStack(spacing: 8) {
-                        if !block.isCompleted && !block.isBookendAnchor && (isActiveNow || block.durationMinutes >= 20) {
+                    HStack(spacing: 6) {
+                        if !isCompactClusterItem && !block.isCompleted && !block.isBookendAnchor && (isActiveNow || block.durationMinutes >= 20) {
                             Button {
                                 AudioHapticEngine.shared.playSelectionTick()
                                 onStartFocus()
@@ -139,6 +144,7 @@ struct TimelineTaskCardView: View {
                         Button {
                             onToggleComplete()
                         } label: {
+                            let checkSize: CGFloat = isCompactClusterItem ? 22 : 26
                             ZStack {
                                 Circle()
                                     .strokeBorder(
@@ -148,11 +154,11 @@ struct TimelineTaskCardView: View {
                                     .background(
                                         Circle().fill(block.isCompleted ? style.badgeColor : Color.clear)
                                     )
-                                    .frame(width: 26, height: 26)
+                                    .frame(width: checkSize, height: checkSize)
 
                                 if block.isCompleted {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.system(size: isCompactClusterItem ? 10 : 12, weight: .bold))
                                         .foregroundStyle(.white)
                                         .transition(.scale.combined(with: .opacity))
                                 }
@@ -166,7 +172,7 @@ struct TimelineTaskCardView: View {
                 }
 
                 // Inline Subtasks (Structured v4.4 signature feature)
-                if !subtasks.isEmpty && density != .minimal {
+                if !isCompactClusterItem && !subtasks.isEmpty && density != .minimal {
                     VStack(alignment: .leading, spacing: 5) {
                         ForEach(subtasks.prefix(4)) { sub in
                             Button {
@@ -190,9 +196,14 @@ struct TimelineTaskCardView: View {
                     .padding(.top, 2)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: block.height, alignment: .topLeading)
+            .padding(.horizontal, isCompactClusterItem ? 10 : 14)
+            .padding(.vertical, isCompactClusterItem ? 8 : 12)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: targetHeight,
+                maxHeight: isCompactClusterItem ? targetHeight : nil,
+                alignment: .topLeading
+            )
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { newHeight in
@@ -260,24 +271,28 @@ struct TimelineTaskCardView: View {
             .accessibilityElement(children: .contain)
             .accessibilityHint("Tap to edit, or long-press and drag to reschedule or delete.")
         }
-        .padding(.trailing, 16)
-        .padding(.leading, density == .minimal ? 10 : 8)
+        .padding(.trailing, isCompactClusterItem ? 0 : 16)
+        .padding(.leading, isCompactClusterItem ? 0 : (density == .minimal ? 10 : 8))
     }
 
     @ViewBuilder
     private func elongatedSpinePill(
         style: TaskColorStyle,
         height: CGFloat,
+        pillWidth: CGFloat,
+        showSpineLine: Bool,
         progress: Double
     ) -> some View {
         let trackOpacity: Double = colorScheme == .dark ? 0.26 : 0.18
         let filledColor = style.badgeColor.opacity(block.isCompleted ? 0.68 : 1.0)
-        let symbolSize: CGFloat = height >= 96 ? 18 : 16
+        let symbolSize: CGFloat = pillWidth < 34 ? 13 : (height >= 96 ? 18 : 16)
 
         ZStack {
-            Rectangle()
-                .fill(StructTheme.spineLine)
-                .frame(width: 2, height: height)
+            if showSpineLine {
+                Rectangle()
+                    .fill(StructTheme.spineLine)
+                    .frame(width: 2, height: height)
+            }
 
             GeometryReader { geo in
                 let filledHeight = geo.size.height * progress
@@ -341,7 +356,7 @@ struct TimelineTaskCardView: View {
                 )
                 .animation(reduceMotion ? .none : .smooth(duration: 0.45), value: progress)
             }
-            .frame(width: 42, height: height)
+            .frame(width: pillWidth, height: height)
         }
     }
 }

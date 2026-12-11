@@ -5,22 +5,34 @@ import WidgetKit
 struct StructTimelineEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetDaySnapshot
+    let hasLiveSnapshot: Bool
 }
 
 struct StructSnapshotProvider: TimelineProvider {
     func placeholder(in context: Context) -> StructTimelineEntry {
-        StructTimelineEntry(date: Date(), snapshot: .preview)
+        StructTimelineEntry(date: Date(), snapshot: .preview, hasLiveSnapshot: true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (StructTimelineEntry) -> Void) {
-        completion(StructTimelineEntry(date: Date(), snapshot: WidgetSnapshotStore.load()))
+        if context.isPreview {
+            completion(StructTimelineEntry(date: Date(), snapshot: .preview, hasLiveSnapshot: true))
+        } else if let live = WidgetSnapshotStore.loadLive() {
+            completion(StructTimelineEntry(date: Date(), snapshot: live, hasLiveSnapshot: true))
+        } else {
+            completion(StructTimelineEntry(date: Date(), snapshot: .empty, hasLiveSnapshot: false))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StructTimelineEntry>) -> Void) {
-        let snapshot = WidgetSnapshotStore.load()
+        let live = WidgetSnapshotStore.loadLive()
         let now = Date()
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
-        completion(Timeline(entries: [StructTimelineEntry(date: now, snapshot: snapshot)], policy: .after(nextRefresh)))
+        let entry = StructTimelineEntry(
+            date: now,
+            snapshot: live ?? .empty,
+            hasLiveSnapshot: live != nil
+        )
+        completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
     }
 }
 
@@ -57,7 +69,17 @@ struct TimelineWidgetView: View {
                     .foregroundStyle(WidgetTheme.inkSecondary)
             }
 
-            if upcoming.isEmpty {
+            if !entry.hasLiveSnapshot {
+                Spacer()
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(WidgetTheme.badgeColor(for: "coral"))
+                    Text("Open Struct to sync")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WidgetTheme.inkPrimary)
+                }
+                Spacer()
+            } else if upcoming.isEmpty {
                 Spacer()
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
@@ -247,7 +269,13 @@ struct InboxWidgetView: View {
                     .foregroundStyle(WidgetTheme.inkSecondary)
             }
 
-            if items.isEmpty {
+            if !entry.hasLiveSnapshot {
+                Spacer()
+                Text("Open Struct to sync Inbox")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(WidgetTheme.inkSecondary)
+                Spacer()
+            } else if items.isEmpty {
                 Spacer()
                 Text("Inbox is empty")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))

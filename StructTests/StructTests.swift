@@ -346,6 +346,27 @@ struct StructDomainTests {
         #expect(marked[0].isOverlapping == true)
         #expect(marked[1].isOverlapping == true)
         #expect(marked[2].isOverlapping == false)
+
+        let slots = TimelineLayoutEngine.buildSlots(blocks: marked, includeGaps: false)
+        #expect(slots.count == 2)
+        if case .overlapCluster(let cluster) = slots[0] {
+            #expect(cluster.placements.count == 2)
+            #expect(cluster.placements[0].columnIndex == 0)
+            #expect(cluster.placements[1].columnIndex == 1)
+            #expect(cluster.placements[1].topOffset > 0)
+        } else {
+            Issue.record("Expected first slot to be an overlapCluster")
+        }
+        if case .task(let solo) = slots[1] {
+            #expect(solo.title == "Lunch")
+        } else {
+            Issue.record("Expected second slot to be a solo task")
+        }
+    }
+
+    @Test("Default icon suggestion uses checklist when title is empty or unmatched")
+    func defaultChecklistIcon() {
+        #expect(IconSuggestionEngine.suggestSymbol(for: "") == "checklist")
     }
 
     @Test("Pending widget completion toggles deduplicate and clear on consume")

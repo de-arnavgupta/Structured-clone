@@ -141,7 +141,7 @@ final class PlannerTask {
     var id: UUID = UUID()
     var title: String = ""
     var notes: String = ""
-    var iconName: String = "sparkles"
+    var iconName: String = "checklist"
     var colorToken: String = TaskPaletteColor.coral.rawValue
     /// Canonical yyyy-MM-dd string in user's local calendar. `nil` indicates an Inbox item.
     var dayKey: String?
@@ -177,7 +177,7 @@ final class PlannerTask {
         id: UUID = UUID(),
         title: String,
         notes: String = "",
-        iconName: String = "sparkles",
+        iconName: String = "checklist",
         colorToken: String = TaskPaletteColor.coral.rawValue,
         dayKey: String? = nil,
         startMinuteOfDay: Int? = nil,

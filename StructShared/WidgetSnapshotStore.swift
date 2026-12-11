@@ -19,6 +19,14 @@ nonisolated struct WidgetDaySnapshot: Codable, Equatable, Sendable {
     var dailyEnergyLimit: Int
     var updatedAt: Date
 
+    static let empty = WidgetDaySnapshot(
+        upcomingBlocks: [],
+        inboxItems: [],
+        dailyEnergyUsed: 0,
+        dailyEnergyLimit: 100,
+        updatedAt: Date()
+    )
+
     static let preview = WidgetDaySnapshot(
         upcomingBlocks: [
             WidgetTaskItem(
@@ -102,6 +110,10 @@ nonisolated enum WidgetSnapshotStore {
     }
 
     nonisolated static func load() -> WidgetDaySnapshot {
+        loadLive() ?? .preview
+    }
+
+    nonisolated static func loadLive() -> WidgetDaySnapshot? {
         if let groupURL = SharedContainer.appGroupContainerURL() {
             let url = groupURL.appendingPathComponent(fileName)
             if let data = try? Data(contentsOf: url),
@@ -113,7 +125,7 @@ nonisolated enum WidgetSnapshotStore {
            let decoded = try? JSONDecoder().decode(WidgetDaySnapshot.self, from: data) {
             return decoded
         }
-        return .preview
+        return nil
     }
 
     nonisolated static func recordPendingToggle(taskID: UUID, isCompleted: Bool, dayKey: String) {
