@@ -62,6 +62,23 @@ struct RootShellView: View {
     private var preferences: AppPreferences { .shared }
     private var plusFABTip: DragPlusFABTip { DragPlusFABTip() }
 
+    private var taskSyncSignature: Int {
+        var hasher = Hasher()
+        hasher.combine(allTasks.count)
+        for task in allTasks {
+            hasher.combine(task.id)
+            hasher.combine(task.title)
+            hasher.combine(task.dayKey)
+            hasher.combine(task.startMinuteOfDay)
+            hasher.combine(task.durationMinutes)
+            hasher.combine(task.isCompleted)
+            hasher.combine(task.completedDayKeys)
+            hasher.combine(task.isAllDay)
+            hasher.combine(task.isHiddenLocally)
+        }
+        return hasher.finalize()
+    }
+
     var body: some View {
         ZStack {
             StructTheme.paperCanvas.ignoresSafeArea()
@@ -146,7 +163,7 @@ struct RootShellView: View {
             syncWidgetAndSpotlight()
             BackupExportService.writeDailyBackupIfNeeded(tasks: allTasks, retentionCount: preferences.backupRetentionCount)
         }
-        .onChange(of: allTasks.count) { _, _ in
+        .onChange(of: taskSyncSignature) { _, _ in
             syncWidgetAndSpotlight()
             Task {
                 await NotificationScheduler.shared.syncNotifications(
