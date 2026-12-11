@@ -314,4 +314,52 @@ struct StructDomainTests {
         #expect(TimelineLayoutEngine.dayRelation(for: today, relativeTo: today, calendar: cal) == .today)
         #expect(TimelineLayoutEngine.dayRelation(for: tomorrow, relativeTo: today, calendar: cal) == .future)
     }
+
+    @Test("Overlap detection flags colliding intervals without flagging back-to-back blocks")
+    func overlapDetection() {
+        let blockA = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Standup", notes: "",
+            iconName: "person.2.fill", colorToken: "coral",
+            startMinute: 540, durationMinutes: 60, // 09:00-10:00
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .neutral, subtaskCount: 0, completedSubtaskCount: 0,
+            height: 99
+        )
+        let blockB = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Sync Call", notes: "",
+            iconName: "video.fill", colorToken: "sky",
+            startMinute: 570, durationMinutes: 45, // 09:30-10:15 (overlaps A)
+            isCompleted: false, isBookendAnchor: false, isExternal: true,
+            energyImpact: .neutral, subtaskCount: 0, completedSubtaskCount: 0,
+            height: 86
+        )
+        let blockC = TimelineRenderBlock(
+            id: UUID(), taskID: UUID(), title: "Lunch", notes: "",
+            iconName: "fork.knife", colorToken: "sage",
+            startMinute: 615, durationMinutes: 45, // 10:15-11:00 (back-to-back with B)
+            isCompleted: false, isBookendAnchor: false, isExternal: false,
+            energyImpact: .rechargingLow, subtaskCount: 0, completedSubtaskCount: 0,
+            height: 86
+        )
+
+        let marked = TimelineLayoutEngine.markOverlaps(in: [blockA, blockB, blockC])
+        #expect(marked[0].isOverlapping == true)
+        #expect(marked[1].isOverlapping == true)
+        #expect(marked[2].isOverlapping == false)
+    }
+
+    @Test("Pending widget completion toggles deduplicate and clear on consume")
+    func widgetPendingCompletionToggles() {
+        _ = WidgetSnapshotStore.consumePendingToggles()
+        let taskID = UUID()
+
+        WidgetSnapshotStore.recordPendingToggle(taskID: taskID, isCompleted: true, dayKey: "2026-12-11")
+        WidgetSnapshotStore.recordPendingToggle(taskID: taskID, isCompleted: false, dayKey: "2026-12-11")
+
+        let consumed = WidgetSnapshotStore.consumePendingToggles()
+        #expect(consumed.count == 1)
+        #expect(consumed.first?.taskID == taskID)
+        #expect(consumed.first?.isCompleted == false)
+        #expect(WidgetSnapshotStore.consumePendingToggles().isEmpty)
+    }
 }
