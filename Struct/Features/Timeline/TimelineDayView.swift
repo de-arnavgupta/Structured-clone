@@ -73,23 +73,68 @@ struct TimelineDayView: View {
                                 ForEach(slots) { slot in
                                     switch slot {
                                     case .task(let block):
-                                        makeTaskCardView(
-                                            block: block,
-                                            dayKey: dayKey,
-                                            isToday: isToday,
-                                            relation: relation,
-                                            nowMinute: nowMinute,
-                                            nowSecond: nowSecond
+                                        let modelTask = allTasks.first { $0.id == block.taskID }
+                                        let isActiveNow = isToday && nowMinute >= block.startMinute && nowMinute < block.endMinute
+                                        let progress = TimelineLayoutEngine.progressFraction(
+                                            startMinute: block.startMinute,
+                                            durationMinutes: block.durationMinutes,
+                                            isCompleted: block.isCompleted,
+                                            dayRelation: relation,
+                                            secondOfDay: nowSecond
                                         )
+                                        let isDragged = isTaskCurrentlyDragged(block.taskID)
 
-                                    case .overlapCluster(let cluster):
-                                        overlapClusterRow(
-                                            cluster: cluster,
+                                        TimelineTaskCardView(
+                                            block: block,
+                                            task: modelTask,
                                             dayKey: dayKey,
-                                            isToday: isToday,
-                                            relation: relation,
-                                            nowMinute: nowMinute,
-                                            nowSecond: nowSecond
+                                            density: preferences.densityMode,
+                                            isActiveNow: isActiveNow,
+                                            progress: progress,
+                                            isBeingDragged: isDragged,
+                                            onTapCard: {
+                                                if let modelTask { onTapTask(modelTask) }
+                                            },
+                                            onToggleComplete: {
+                                                guard let modelTask else { return }
+                                                StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
+                                                    modelTask.toggleCompleted(on: dayKey)
+                                                    try? modelContext.save()
+                                                }
+                                                if modelTask.isCompleted(on: dayKey) {
+                                                    AudioHapticEngine.shared.playCompletionFeedback()
+                                                } else {
+                                                    AudioHapticEngine.shared.playSelectionTick()
+                                                }
+                                            },
+                                            onToggleSubtask: { sub in
+                                                StructMotion.run(StructMotion.crispTap, reduceMotion: reduceMotion) {
+                                                    sub.isCompleted.toggle()
+                                                    try? modelContext.save()
+                                                }
+                                            },
+                                            onStartFocus: {
+                                                if let modelTask { onFocusTask(modelTask) }
+                                            },
+                                            onDragChanged: { location in
+                                                guard let modelTask else { return }
+                                                if !dragCoordinator.isDragging {
+                                                    dragCoordinator.beginTaskDrag(task: modelTask, at: location)
+                                                } else {
+                                                    dragCoordinator.updateDrag(
+                                                        to: location,
+                                                        onSwitchDay: { _ in },
+                                                        onOpenInbox: {}
+                                                    )
+                                                }
+                                            },
+                                            onDragEnded: {
+                                                if let res = dragCoordinator.endDrag() {
+                                                    onDropComplete(res)
+                                                } else {
+                                                    dragCoordinator.cancelDrag()
+                                                }
+                                            }
                                         )
 
                                     case .gap(let gap):
@@ -254,157 +299,6 @@ struct TimelineDayView: View {
         .padding(28)
         .frame(maxWidth: .infinity)
         .background(StructTheme.elevatedSurface, in: .rect(cornerRadius: 24, style: .continuous))
-    }
-
-    private func makeTaskCardView(
-        block: TimelineRenderBlock,
-        dayKey: String,
-        isToday: Bool,
-        relation: DayRelation,
-        nowMinute: Int,
-        nowSecond: Int,
-        isCompactClusterItem: Bool = false,
-        overrideHeight: CGFloat? = nil
-    ) -> some View {
-        let modelTask = allTasks.first { $0.id == block.taskID }
-        let isActiveNow = isToday && nowMinute >= block.startMinute && nowMinute < block.endMinute
-        let progress = TimelineLayoutEngine.progressFraction(
-            startMinute: block.startMinute,
-            durationMinutes: block.durationMinutes,
-            isCompleted: block.isCompleted,
-            dayRelation: relation,
-            secondOfDay: nowSecond
-        )
-        let isDragged = isTaskCurrentlyDragged(block.taskID)
-
-        return TimelineTaskCardView(
-            block: block,
-            task: modelTask,
-            dayKey: dayKey,
-            density: preferences.densityMode,
-            isActiveNow: isActiveNow,
-            progress: progress,
-            isBeingDragged: isDragged,
-            isCompactClusterItem: isCompactClusterItem,
-            overrideHeight: overrideHeight,
-            onTapCard: {
-                if let modelTask { onTapTask(modelTask) }
-            },
-            onToggleComplete: {
-                guard let modelTask else { return }
-                StructMotion.run(StructMotion.snappy, reduceMotion: reduceMotion) {
-                    modelTask.toggleCompleted(on: dayKey)
-                    try? modelContext.save()
-                }
-                if modelTask.isCompleted(on: dayKey) {
-                    AudioHapticEngine.shared.playCompletionFeedback()
-                } else {
-                    AudioHapticEngine.shared.playSelectionTick()
-                }
-            },
-            onToggleSubtask: { sub in
-                StructMotion.run(StructMotion.crispTap, reduceMotion: reduceMotion) {
-                    sub.isCompleted.toggle()
-                    try? modelContext.save()
-                }
-            },
-            onStartFocus: {
-                if let modelTask { onFocusTask(modelTask) }
-            },
-            onDragChanged: { location in
-                guard let modelTask else { return }
-                if !dragCoordinator.isDragging {
-                    dragCoordinator.beginTaskDrag(task: modelTask, at: location)
-                } else {
-                    dragCoordinator.updateDrag(
-                        to: location,
-                        onSwitchDay: { _ in },
-                        onOpenInbox: {}
-                    )
-                }
-            },
-            onDragEnded: {
-                if let res = dragCoordinator.endDrag() {
-                    onDropComplete(res)
-                } else {
-                    dragCoordinator.cancelDrag()
-                }
-            }
-        )
-    }
-
-    private func overlapClusterRow(
-        cluster: OverlapCluster,
-        dayKey: String,
-        isToday: Bool,
-        relation: DayRelation,
-        nowMinute: Int,
-        nowSecond: Int
-    ) -> some View {
-        let clusterActive = isToday && nowMinute >= cluster.startMinute && nowMinute < cluster.endMinute
-
-        return HStack(alignment: .top, spacing: 0) {
-            if preferences.densityMode != .minimal {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(DayKeyFormatter.formatTime(minuteOfDay: cluster.startMinute))
-                        .structText(.caption, weight: clusterActive ? .bold : .medium, monospacedDigits: true)
-                        .foregroundStyle(clusterActive ? StructTheme.liveIndicator : StructTheme.inkSecondary)
-
-                    Text(DayKeyFormatter.formatDuration(minutes: max(1, cluster.endMinute - cluster.startMinute)))
-                        .structText(.caption2, weight: .regular, monospacedDigits: true)
-                        .foregroundStyle(StructTheme.inkTertiary)
-
-                    HStack(spacing: 2) {
-                        Image(systemName: "square.split.2x1.fill")
-                            .font(.system(size: 8, weight: .bold))
-                        Text("\(cluster.placements.count)")
-                    }
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .foregroundStyle(StructTheme.liveIndicator)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(StructTheme.liveIndicator.opacity(0.14), in: .capsule)
-                    .padding(.top, 2)
-                }
-                .frame(width: 52, alignment: .trailing)
-                .padding(.top, 12)
-                .padding(.trailing, 8)
-            }
-
-            GeometryReader { geo in
-                let colCount = max(2, cluster.placements.first?.columnCount ?? 2)
-                let colSpacing: CGFloat = 8
-                let usableWidth = max(120, geo.size.width)
-                let colWidth = (usableWidth - colSpacing * CGFloat(colCount - 1)) / CGFloat(colCount)
-
-                ZStack(alignment: .topLeading) {
-                    // Subtle branching spine rail on left edge of cluster
-                    Rectangle()
-                        .fill(StructTheme.spineLine)
-                        .frame(width: 2, height: cluster.height)
-                        .offset(x: 15)
-
-                    ForEach(cluster.placements) { placement in
-                        let xOffset = CGFloat(placement.columnIndex) * (colWidth + colSpacing)
-                        makeTaskCardView(
-                            block: placement.block,
-                            dayKey: dayKey,
-                            isToday: isToday,
-                            relation: relation,
-                            nowMinute: nowMinute,
-                            nowSecond: nowSecond,
-                            isCompactClusterItem: true,
-                            overrideHeight: placement.height
-                        )
-                        .frame(width: colWidth, height: placement.height, alignment: .topLeading)
-                        .offset(x: xOffset, y: placement.topOffset)
-                    }
-                }
-            }
-            .frame(height: cluster.height)
-        }
-        .padding(.trailing, 16)
-        .padding(.leading, preferences.densityMode == .minimal ? 10 : 8)
     }
 
     private func isTaskCurrentlyDragged(_ id: UUID) -> Bool {
