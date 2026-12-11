@@ -21,21 +21,7 @@
       "children": [
         { "path": "<PRODUCTS>/Struct.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/StructTests.xctest", "id": "000000000000000000000121", "type": "wrapper.cfbundle", "index": false },
-        {
-          "path": "<PRODUCTS>/StructWidgets.appex",
-          "id": "000000000000000000000122",
-          "type": "wrapper.app-extension",
-          "index": false,
-          "target-membership": [
-            {
-              "build-phase": "id:000000000000000100000001",
-              "attributes": [
-                "code-sign-on-copy",
-                "remove-on-copy",
-              ],
-            },
-          ],
-        },
+        { "path": "<PRODUCTS>/StructWidgets.appex", "id": "000000000000000000000122", "type": "wrapper.app-extension", "index": false, "target-membership": [ "Struct/copy/Embed Foundation Extensions" ] },
       ],
     },
   ],
@@ -46,7 +32,7 @@
       "product": "Products/Struct.app",
       "product-type": "application",
       "dependencies": [
-        "StructWidgets"
+        "StructWidgets",
       ],
       "build-phases": [
         "compile-sources",
@@ -54,17 +40,14 @@
         "resources",
         {
           "kind": "copy",
-          "id": "000000000000000100000001",
           "name": "Embed Foundation Extensions",
           "bundle-base-path": "plugins-directory",
-          "relative-path": "",
-          "scope": "always",
         },
       ],
       "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "Support/Struct.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
-        "DEVELOPMENT_TEAM": "967MXFM4HC",
         "ENABLE_DEBUG_DYLIB": "NO",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -85,7 +68,7 @@
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
         "LD_RUNPATH_SEARCH_PATHS": "@executable_path/Frameworks",
         "MARKETING_VERSION": "1.0",
-        "PRODUCT_BUNDLE_IDENTIFIER": "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arnavgupta.structapp",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "auto",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
@@ -97,14 +80,13 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
       },
-    },
-    {
+    }, {
       "name": "StructTests",
       "id": "000000000000000200000000",
       "product": "Products/StructTests.xctest",
       "product-type": "bundle.unit-test",
       "dependencies": [
-        "Struct"
+        "Struct",
       ],
       "build-phases": [
         "compile-sources",
@@ -115,10 +97,9 @@
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
-        "DEVELOPMENT_TEAM": "967MXFM4HC",
         "GENERATE_INFOPLIST_FILE": "YES",
         "MARKETING_VERSION": "1.0",
-        "PRODUCT_BUNDLE_IDENTIFIER": "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arnavgupta.structapp.StructTests",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "auto",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
@@ -130,8 +111,7 @@
         "TARGETED_DEVICE_FAMILY": "1,2",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Struct.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Struct",
       },
-    },
-    {
+    }, {
       "name": "StructWidgets",
       "id": "000000000000000300000000",
       "product": "Products/StructWidgets.appex",
@@ -143,14 +123,14 @@
       ],
       "build-settings": {
         "APPLICATION_EXTENSION_API_ONLY": "YES",
+        "CODE_SIGN_ENTITLEMENTS": "Support/StructWidgets.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
-        "DEVELOPMENT_TEAM": "967MXFM4HC",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "Support/StructWidgets-Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": "@executable_path/../../Frameworks",
         "MARKETING_VERSION": "1.0",
-        "PRODUCT_BUNDLE_IDENTIFIER": "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).Struct.StructWidgets",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arnavgupta.structapp.StructWidgets",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "auto",
         "SKIP_INSTALL": "YES",
@@ -199,6 +179,7 @@
     "DEAD_CODE_STRIPPING": "YES",
     "DEBUG_INFORMATION_FORMAT[config=Debug]": "dwarf",
     "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
+    "DEVELOPMENT_TEAM": "967MXFM4HC",
     "DRIVERKIT_DEPLOYMENT_TARGET": "27.2",
     "ENABLE_NS_ASSERTIONS[config=Release]": "NO",
     "ENABLE_STRICT_OBJC_MSGSEND": "YES",
@@ -234,6 +215,6 @@
     "WATCHOS_DEPLOYMENT_TARGET": "27.2",
     "XROS_DEPLOYMENT_TARGET": "27.2",
   },
-  "last-upgrade": "27.0",
+  "last-upgrade": "27.2",
   "last-swift-update": "27.0",
 }
