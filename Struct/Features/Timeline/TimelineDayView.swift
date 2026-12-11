@@ -15,6 +15,8 @@ struct TimelineDayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var hasTriggeredPullToWeek = false
+    @State private var didAutoScrollToNow = false
+    @State private var currentScrollY: CGFloat = 0
 
     private var preferences: AppPreferences { .shared }
     private var calendar: Calendar { .current }
@@ -57,6 +59,8 @@ struct TimelineDayView: View {
                 let nowSecond = DayKeyFormatter.secondOfDay(from: context.date, calendar: calendar)
                 let nowMinute = DayKeyFormatter.minuteOfDay(from: context.date, calendar: calendar)
                 let exactNowMinute = Double(nowSecond) / 60.0
+                let liveY = isToday ? TimelineLayoutEngine.yOffset(forExactMinute: exactNowMinute, in: slots) : nil
+                let targetNowY: CGFloat? = liveY.map { max(0, $0 + dragCoordinator.timelineContentTopPadding - 150) }
 
                 ScrollView {
                     ZStack(alignment: .topLeading) {
@@ -148,7 +152,7 @@ struct TimelineDayView: View {
                         }
 
                         // Live Current-Time Line (Today only)
-                        if isToday, let liveY = TimelineLayoutEngine.yOffset(forExactMinute: exactNowMinute, in: slots) {
+                        if let liveY {
                             currentTimeIndicator(yOffset: liveY + dragCoordinator.timelineContentTopPadding)
                                 .zIndex(2)
                         }
@@ -168,6 +172,7 @@ struct TimelineDayView: View {
                 .onScrollGeometryChange(for: CGFloat.self) { geo in
                     geo.contentOffset.y
                 } action: { _, newOffset in
+                    currentScrollY = newOffset
                     dragCoordinator.timelineScrollOffsetY = newOffset
                     if newOffset < -72 && !hasTriggeredPullToWeek && !dragCoordinator.isDragging {
                         hasTriggeredPullToWeek = true
@@ -185,8 +190,42 @@ struct TimelineDayView: View {
                 .onChange(of: slots) { _, newSlots in
                     dragCoordinator.currentSlots = newSlots
                 }
+                .onChange(of: dayKey) { _, _ in
+                    didAutoScrollToNow = false
+                }
                 .onAppear {
                     dragCoordinator.currentSlots = slots
+                    if isToday, !didAutoScrollToNow, let targetNowY {
+                        didAutoScrollToNow = true
+                        scrollPosition.scrollTo(y: targetNowY)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if isToday, let targetNowY, abs(currentScrollY - targetNowY) > 220 {
+                        Button {
+                            AudioHapticEngine.shared.playSelectionTick()
+                            StructMotion.run(StructMotion.gentle, reduceMotion: reduceMotion) {
+                                scrollPosition.scrollTo(y: targetNowY)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: currentScrollY > targetNowY ? "arrow.up" : "arrow.down")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("Now")
+                                    .structText(.caption, weight: .bold)
+                            }
+                            .foregroundStyle(StructTheme.liveIndicator)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .adaptiveGlass(in: Capsule(), interactive: true)
+                            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 18)
+                        .padding(.bottom, 92)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        .accessibilityLabel("Jump to current time")
+                    }
                 }
                 .task(id: dragCoordinator.autoScrollVelocity) {
                     let velocity = dragCoordinator.autoScrollVelocity

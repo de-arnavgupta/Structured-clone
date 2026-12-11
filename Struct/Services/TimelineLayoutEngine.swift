@@ -17,6 +17,43 @@ nonisolated struct TimelineRenderBlock: Identifiable, Equatable, Sendable {
     let subtaskCount: Int
     let completedSubtaskCount: Int
     let height: CGFloat
+    let isOverlapping: Bool
+
+    init(
+        id: UUID,
+        taskID: UUID,
+        title: String,
+        notes: String,
+        iconName: String,
+        colorToken: String,
+        startMinute: Int,
+        durationMinutes: Int,
+        isCompleted: Bool,
+        isBookendAnchor: Bool,
+        isExternal: Bool,
+        energyImpact: EnergyImpact,
+        subtaskCount: Int,
+        completedSubtaskCount: Int,
+        height: CGFloat,
+        isOverlapping: Bool = false
+    ) {
+        self.id = id
+        self.taskID = taskID
+        self.title = title
+        self.notes = notes
+        self.iconName = iconName
+        self.colorToken = colorToken
+        self.startMinute = startMinute
+        self.durationMinutes = durationMinutes
+        self.isCompleted = isCompleted
+        self.isBookendAnchor = isBookendAnchor
+        self.isExternal = isExternal
+        self.energyImpact = energyImpact
+        self.subtaskCount = subtaskCount
+        self.completedSubtaskCount = completedSubtaskCount
+        self.height = height
+        self.isOverlapping = isOverlapping
+    }
 
     var endMinute: Int {
         min(1440, startMinute + durationMinutes)
@@ -268,6 +305,35 @@ nonisolated enum TimelineLayoutEngine {
         return EnergySummary(drainedPoints: drained, rechargedPoints: recharged, dailyLimit: max(10, dailyLimit))
     }
 
+    nonisolated static func markOverlaps(in blocks: [TimelineRenderBlock]) -> [TimelineRenderBlock] {
+        blocks.map { block in
+            let overlaps = blocks.contains { other in
+                other.id != block.id &&
+                other.startMinute < block.endMinute &&
+                block.startMinute < other.endMinute
+            }
+            guard overlaps != block.isOverlapping else { return block }
+            return TimelineRenderBlock(
+                id: block.id,
+                taskID: block.taskID,
+                title: block.title,
+                notes: block.notes,
+                iconName: block.iconName,
+                colorToken: block.colorToken,
+                startMinute: block.startMinute,
+                durationMinutes: block.durationMinutes,
+                isCompleted: block.isCompleted,
+                isBookendAnchor: block.isBookendAnchor,
+                isExternal: block.isExternal,
+                energyImpact: block.energyImpact,
+                subtaskCount: block.subtaskCount,
+                completedSubtaskCount: block.completedSubtaskCount,
+                height: block.height,
+                isOverlapping: overlaps
+            )
+        }
+    }
+
     @MainActor
     static func dayBlocks(
         from tasks: [PlannerTask],
@@ -275,7 +341,7 @@ nonisolated enum TimelineLayoutEngine {
         calendar: Calendar = .current
     ) -> [TimelineRenderBlock] {
         let dayKey = DayKeyFormatter.string(from: date, calendar: calendar)
-        return tasks.compactMap { task in
+        let rawBlocks: [TimelineRenderBlock] = tasks.compactMap { task in
             guard !task.isAllDay,
                   let startMinute = task.startMinuteOfDay,
                   task.occurs(on: date, calendar: calendar) else {
@@ -301,6 +367,7 @@ nonisolated enum TimelineLayoutEngine {
                 height: cardHeight(durationMinutes: task.durationMinutes, visibleSubtasksCount: subs.count)
             )
         }
+        return markOverlaps(in: rawBlocks)
     }
 
     @MainActor

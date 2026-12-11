@@ -80,9 +80,16 @@ nonisolated struct WidgetDaySnapshot: Codable, Equatable, Sendable {
     )
 }
 
+nonisolated struct PendingWidgetCompletionToggle: Codable, Equatable, Sendable {
+    let taskID: UUID
+    let isCompleted: Bool
+    let dayKey: String
+}
+
 nonisolated enum WidgetSnapshotStore {
     private static let fileName = "widget_snapshot.json"
     private static let defaultsKey = "struct.widget.snapshot.v1"
+    private static let pendingTogglesKey = "struct.widget.pendingToggles.v1"
 
     nonisolated static func save(_ snapshot: WidgetDaySnapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
@@ -107,5 +114,30 @@ nonisolated enum WidgetSnapshotStore {
             return decoded
         }
         return .preview
+    }
+
+    nonisolated static func recordPendingToggle(taskID: UUID, isCompleted: Bool, dayKey: String) {
+        var existing = loadPendingToggles()
+        existing.removeAll { $0.taskID == taskID && $0.dayKey == dayKey }
+        existing.append(PendingWidgetCompletionToggle(taskID: taskID, isCompleted: isCompleted, dayKey: dayKey))
+        if let data = try? JSONEncoder().encode(existing) {
+            SharedContainer.sharedDefaults.set(data, forKey: pendingTogglesKey)
+        }
+    }
+
+    nonisolated static func consumePendingToggles() -> [PendingWidgetCompletionToggle] {
+        let toggles = loadPendingToggles()
+        if !toggles.isEmpty {
+            SharedContainer.sharedDefaults.removeObject(forKey: pendingTogglesKey)
+        }
+        return toggles
+    }
+
+    private nonisolated static func loadPendingToggles() -> [PendingWidgetCompletionToggle] {
+        guard let data = SharedContainer.sharedDefaults.data(forKey: pendingTogglesKey),
+              let decoded = try? JSONDecoder().decode([PendingWidgetCompletionToggle].self, from: data) else {
+            return []
+        }
+        return decoded
     }
 }
