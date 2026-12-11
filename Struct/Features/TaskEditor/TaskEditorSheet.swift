@@ -21,7 +21,7 @@ struct TaskEditorSheet: View {
 
     @State private var title = ""
     @State private var notes = ""
-    @State private var iconName = "sparkles"
+    @State private var iconName = "checklist"
     @State private var userManuallyPickedIcon = false
     @State private var colorToken = AppPreferences.shared.defaultColorToken
     @State private var customColor: Color = TaskPaletteColor.coral.baseColor

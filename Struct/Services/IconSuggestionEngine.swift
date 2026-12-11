@@ -76,7 +76,7 @@ nonisolated enum IconSuggestionEngine {
 
     nonisolated static func suggestSymbol(for title: String) -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return "sparkles" }
+        guard !trimmed.isEmpty else { return "checklist" }
 
         let tokens = trimmed
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -123,6 +123,6 @@ nonisolated enum IconSuggestionEngine {
             }
         }
 
-        return "sparkles"
+        return "checklist"
     }
 }
