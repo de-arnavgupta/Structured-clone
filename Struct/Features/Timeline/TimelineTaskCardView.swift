@@ -102,6 +102,19 @@ struct TimelineTaskCardView: View {
                                     in: .capsule
                                 )
                             }
+
+                            if block.isOverlapping && !block.isCompleted {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 9, weight: .bold))
+                                    Text("Overlap")
+                                }
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .foregroundStyle(StructTheme.liveIndicator)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(StructTheme.liveIndicator.opacity(0.14), in: .capsule)
+                            }
                         }
                     }
 
@@ -211,8 +224,12 @@ struct TimelineTaskCardView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: StructTheme.cardCornerRadius, style: .continuous)
                     .strokeBorder(
-                        isActiveNow ? style.badgeColor.opacity(0.65) : style.cardBorder(colorScheme: colorScheme, isCompleted: block.isCompleted),
-                        lineWidth: isActiveNow ? 1.5 : 1
+                        isActiveNow
+                            ? style.badgeColor.opacity(0.65)
+                            : (block.isOverlapping && !block.isCompleted
+                                ? StructTheme.liveIndicator.opacity(0.45)
+                                : style.cardBorder(colorScheme: colorScheme, isCompleted: block.isCompleted)),
+                        lineWidth: isActiveNow ? 1.5 : (block.isOverlapping && !block.isCompleted ? 1.25 : 1)
                     )
             )
             .opacity(isBeingDragged ? 0.28 : (block.isCompleted ? 0.65 : 1.0))
