@@ -141,6 +141,7 @@ struct RootShellView: View {
             }
         }
         .task {
+            reconcilePendingWidgetToggles()
             await refreshExternalAndNotifications()
             syncWidgetAndSpotlight()
             BackupExportService.writeDailyBackupIfNeeded(tasks: allTasks, retentionCount: preferences.backupRetentionCount)
@@ -163,7 +164,10 @@ struct RootShellView: View {
             handlePendingDeepLink()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .inactive || newPhase == .background {
+            if newPhase == .active {
+                reconcilePendingWidgetToggles()
+                syncWidgetAndSpotlight()
+            } else if newPhase == .inactive || newPhase == .background {
                 syncWidgetAndSpotlight()
             }
         }
@@ -752,6 +756,31 @@ struct RootShellView: View {
         )
         Task {
             await SpotlightIndexer.reindex(tasks: allTasks)
+        }
+    }
+
+    private func reconcilePendingWidgetToggles() {
+        let toggles = WidgetSnapshotStore.consumePendingToggles()
+        guard !toggles.isEmpty else { return }
+
+        var didMutate = false
+        for toggle in toggles {
+            guard let task = allTasks.first(where: { $0.id == toggle.taskID }) else { continue }
+            if task.recurrence == .none || task.isInbox || task.isAllDay {
+                task.isCompleted = toggle.isCompleted
+            } else {
+                if toggle.isCompleted {
+                    if !task.completedDayKeys.contains(toggle.dayKey) {
+                        task.completedDayKeys.append(toggle.dayKey)
+                    }
+                } else {
+                    task.completedDayKeys.removeAll { $0 == toggle.dayKey }
+                }
+            }
+            didMutate = true
+        }
+        if didMutate {
+            try? modelContext.save()
         }
     }
 

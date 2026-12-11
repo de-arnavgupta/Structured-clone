@@ -108,8 +108,11 @@ struct ToggleWidgetTaskCompletionIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         guard let uuid = UUID(uuidString: taskID) else { return .result() }
         var snapshot = WidgetSnapshotStore.load()
+        var toggledState: Bool?
         snapshot.upcomingBlocks = snapshot.upcomingBlocks.map { item in
             guard item.id == uuid else { return item }
+            let nextCompleted = !item.isCompleted
+            toggledState = nextCompleted
             return WidgetTaskItem(
                 id: item.id,
                 title: item.title,
@@ -117,12 +120,14 @@ struct ToggleWidgetTaskCompletionIntent: AppIntent {
                 colorToken: item.colorToken,
                 startMinute: item.startMinute,
                 durationMinutes: item.durationMinutes,
-                isCompleted: !item.isCompleted,
+                isCompleted: nextCompleted,
                 isAllDay: item.isAllDay
             )
         }
         snapshot.inboxItems = snapshot.inboxItems.map { item in
             guard item.id == uuid else { return item }
+            let nextCompleted = !item.isCompleted
+            toggledState = nextCompleted
             return WidgetTaskItem(
                 id: item.id,
                 title: item.title,
@@ -130,12 +135,24 @@ struct ToggleWidgetTaskCompletionIntent: AppIntent {
                 colorToken: item.colorToken,
                 startMinute: item.startMinute,
                 durationMinutes: item.durationMinutes,
-                isCompleted: !item.isCompleted,
+                isCompleted: nextCompleted,
                 isAllDay: item.isAllDay
+            )
+        }
+        if let toggledState {
+            WidgetSnapshotStore.recordPendingToggle(
+                taskID: uuid,
+                isCompleted: toggledState,
+                dayKey: Self.todayKey()
             )
         }
         WidgetSnapshotStore.save(snapshot)
         return .result()
+    }
+
+    private static func todayKey() -> String {
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
     }
 }
 
